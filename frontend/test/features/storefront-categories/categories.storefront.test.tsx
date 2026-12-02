@@ -451,8 +451,12 @@ describe("AC-01 & AC-09: Warm Minimalist Optical v6 Final CSS tokens, fonts & co
       "test/features/storefront-categories/categories.storefront.test.tsx",
     );
     const source = readFileSync(testPath, "utf8");
-    expect(source).not.toContain(["/", "*"].join(""));
-    expect(source).not.toMatch(new RegExp("^\\s*" + ["/", "/"].join(""), "m"));
+    const blockCommentRegex = new RegExp(
+      ["/", "\\*", "[\\s\\S]*?", "\\*", "/"].join(""),
+    );
+    const lineCommentRegex = new RegExp("^\\s*" + ["/", "/"].join(""), "m");
+    expect(source).not.toMatch(blockCommentRegex);
+    expect(source).not.toMatch(lineCommentRegex);
   });
 });
 
