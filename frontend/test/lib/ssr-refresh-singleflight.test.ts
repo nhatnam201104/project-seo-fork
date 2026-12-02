@@ -340,4 +340,74 @@ describe("SSR single-flight refresh token coordinator", () => {
     expect(httpServer.getRefreshSingleFlightKeysForTest()).toHaveLength(0);
     expect(refreshCalls).toBe(1);
   });
+
+  it("evicts prior rotated grace-window entries when logout runs with the newly rotated cookie", async () => {
+    const initialCookie = await createSessionCookie(
+      "expired-access-5",
+      "refresh-secret-token-5",
+    );
+    let refreshCalls = 0;
+
+    axios.defaults.adapter = async (config) => {
+      if (config.url === "/auth/refresh") {
+        refreshCalls += 1;
+        return {
+          status: 200,
+          statusText: "OK",
+          data: {
+            error: null,
+            data: {
+              access_token: `fresh-access-5-${refreshCalls}`,
+              refresh_token: `fresh-refresh-5-${refreshCalls}`,
+            },
+            pagination: null,
+          },
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === "/auth/me") {
+        const authHeader = String(config.headers.get("Authorization") ?? "");
+        if (authHeader.startsWith("Bearer fresh-access-5-")) {
+          return {
+            status: 200,
+            statusText: "OK",
+            data: { error: null, data: adminUser, pagination: null },
+            headers: {},
+            config,
+          };
+        }
+        throw makeAxiosError(config, 401, "Expired");
+      }
+      if (config.url === "/auth/logout") {
+        return {
+          status: 200,
+          statusText: "OK",
+          data: { error: null, data: null, pagination: null },
+          headers: {},
+          config,
+        };
+      }
+      throw makeAxiosError(config, 404, "Not found");
+    };
+
+    const first = await authServer.requireAdmin(
+      new Request("http://localhost/admin", { headers: { Cookie: initialCookie } }),
+      {},
+    );
+    const rotatedCookie = (await first.commit())!.split(";")[0]!;
+    expect(httpServer.getRefreshSingleFlightKeysForTest()).toHaveLength(1);
+
+    await logoutAction({
+      request: new Request("http://localhost/logout", {
+        method: "POST",
+        headers: { Cookie: rotatedCookie },
+      }),
+      params: {},
+      context: {},
+    } as never);
+
+    expect(httpServer.getRefreshSingleFlightKeysForTest()).toHaveLength(0);
+    expect(refreshCalls).toBe(1);
+  });
 });

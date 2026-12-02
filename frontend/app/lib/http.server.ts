@@ -20,15 +20,30 @@ const REFRESH_GRACE_WINDOW_MS = 8_000;
 type RefreshFlightEntry =
   | {
       status: "in-flight";
+      scopeKey: string | null;
       promise: Promise<RefreshedTokens>;
     }
   | {
       status: "completed";
+      scopeKey: string | null;
       tokens: RefreshedTokens;
       expiresAt: number;
     };
 
 const refreshFlightCache = new Map<string, RefreshFlightEntry>();
+
+function buildRefreshScopeKey(scope: {
+  baseURL: string;
+  userId?: string | null;
+  deviceId?: string | null;
+}): string | null {
+  if (!scope.userId && !scope.deviceId) {
+    return null;
+  }
+  return createHash("sha256")
+    .update(`${scope.baseURL}\0${scope.userId ?? ""}\0${scope.deviceId ?? ""}`)
+    .digest("hex");
+}
 
 function buildRefreshCacheKey(scope: {
   baseURL: string;
@@ -57,16 +72,28 @@ export function invalidateRefreshSingleFlight(scope: {
   deviceId?: string | null;
   baseURL?: string;
 }): void {
-  if (!scope.refreshToken) {
-    return;
-  }
-  const cacheKey = buildRefreshCacheKey({
-    baseURL: scope.baseURL ?? serverEnv.apiBaseUrl,
+  const baseURL = scope.baseURL ?? serverEnv.apiBaseUrl;
+  const scopeKey = buildRefreshScopeKey({
+    baseURL,
     userId: scope.userId,
     deviceId: scope.deviceId,
-    refreshToken: scope.refreshToken,
   });
-  refreshFlightCache.delete(cacheKey);
+  if (scope.refreshToken) {
+    const cacheKey = buildRefreshCacheKey({
+      baseURL,
+      userId: scope.userId,
+      deviceId: scope.deviceId,
+      refreshToken: scope.refreshToken,
+    });
+    refreshFlightCache.delete(cacheKey);
+  }
+  if (scopeKey) {
+    for (const [entryKey, entry] of refreshFlightCache) {
+      if (entry.scopeKey === scopeKey) {
+        refreshFlightCache.delete(entryKey);
+      }
+    }
+  }
 }
 
 export function clearRefreshSingleFlightCache(): void {
@@ -192,6 +219,11 @@ export async function createServerApi(
           deviceId,
           refreshToken,
         });
+        const scopeKey = buildRefreshScopeKey({
+          baseURL: serverEnv.apiBaseUrl,
+          userId: user?.id,
+          deviceId,
+        });
         const existing = refreshFlightCache.get(cacheKey);
         if (existing) {
           if (existing.status === "in-flight") {
@@ -216,6 +248,7 @@ export async function createServerApi(
             if (current?.status === "in-flight" && current.promise === promise) {
               refreshFlightCache.set(cacheKey, {
                 status: "completed",
+                scopeKey,
                 tokens: nextTokens,
                 expiresAt: Date.now() + REFRESH_GRACE_WINDOW_MS,
               });
@@ -230,7 +263,11 @@ export async function createServerApi(
             throw error;
           });
 
-        refreshFlightCache.set(cacheKey, { status: "in-flight", promise });
+        refreshFlightCache.set(cacheKey, {
+          status: "in-flight",
+          scopeKey,
+          promise,
+        });
         return promise;
       },
       onTokensRefreshed: ({ accessToken, refreshToken }) => {

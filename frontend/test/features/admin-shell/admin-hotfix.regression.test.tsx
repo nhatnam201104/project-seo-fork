@@ -370,6 +370,60 @@ describe("AbortError handling and Sidebar highlight consistency", () => {
     }
   });
 
+  it("rethrows AbortError in productsLoader when list succeeds but secondary requests abort", async () => {
+    const sessionResponse = await createUserSession({
+      accessToken: "valid-access",
+      refreshToken: "valid-refresh",
+      user: adminUser,
+      deviceId: adminUser.id,
+      redirectTo: "/admin/products",
+    });
+    const cookie = sessionResponse.headers.get("Set-Cookie")!.split(";")[0]!;
+
+    const controller = new AbortController();
+    axios.defaults.adapter = async (config) => {
+      if (config.url === "/auth/me") {
+        return {
+          status: 200,
+          statusText: "OK",
+          data: { error: null, data: adminUser, pagination: null },
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === "/products") {
+        return {
+          status: 200,
+          statusText: "OK",
+          data: {
+            error: null,
+            data: [],
+            pagination: { page: 0, size: 10, totalElements: 0, totalPages: 0 },
+          },
+          headers: {},
+          config,
+        };
+      }
+      controller.abort();
+      throw new AxiosError("canceled", "ERR_CANCELED", config);
+    };
+
+    const req = new Request(
+      "http://localhost/admin/products?edit=11111111-1111-4111-8111-000000000001",
+      {
+        headers: { Cookie: cookie },
+        signal: controller.signal,
+      },
+    );
+    const thrown = await productsLoader({
+      request: req,
+      params: {},
+      context: {},
+    } as never).catch((err: unknown) => err);
+    expect(isAbortError(thrown)).toBe(true);
+    expect(thrown).not.toBeInstanceOf(Response);
+  });
+
   it("prevents double-highlight and clears pending highlight cleanly on rapid overlapping clicks", async () => {
     const user = userEvent.setup();
     let resolveBrands!: () => void;

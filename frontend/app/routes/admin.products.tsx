@@ -82,6 +82,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         brandsPromise,
         editPromise,
       ]);
+    if (request.signal?.aborted) {
+      throw createAbortError(request.signal.reason);
+    }
     pageData = resolvedPage;
     categories = resolvedCategories;
     brands = resolvedBrands;
@@ -102,6 +105,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       categoriesPromise,
       brandsPromise,
     ]);
+    if (request.signal?.aborted) {
+      throw createAbortError(request.signal.reason);
+    }
     categories = resolvedCategories;
     brands = resolvedBrands;
   }
