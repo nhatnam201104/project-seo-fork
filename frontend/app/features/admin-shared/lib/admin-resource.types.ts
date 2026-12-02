@@ -21,6 +21,7 @@ export interface AdminResourceService {
   list(): Promise<ReadonlyArray<AdminResourceRecord>>;
   create(input: AdminResourceInput): Promise<AdminResourceRecord>;
   update(id: string, input: AdminResourceInput): Promise<AdminResourceRecord>;
+  snapshot?(): ReadonlyArray<AdminResourceRecord>;
 }
 
 export interface AdminStatusOption {

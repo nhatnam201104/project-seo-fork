@@ -7,7 +7,7 @@ export type { CreateApiClientOptions, AxiosInstance } from "./api-client";
 
 export { createAxiosInstance } from "./axios-instance";
 
-export { mapAxiosError, isApiError } from "./api-error";
+export { mapAxiosError, isApiError, isAbortError, toAbortError } from "./api-error";
 export type { ApiError } from "./api-error";
 
 export { emptyPage, unwrapData, unwrapPage } from "./api-response";
