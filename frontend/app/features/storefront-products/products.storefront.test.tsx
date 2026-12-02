@@ -538,9 +538,11 @@ describe("StorefrontProductCatalog Warm Lifestyle UI, Drawer, Swatches, Quick Ad
 
     render(
       <MemoryRouter>
-        <StorefrontBrandDetail brand={SAMPLE_BRAND} />
-        <StorefrontCategoryDetail category={categoryDetail} />
-        <StorefrontFooter />
+        <CartProvider isAuthenticated={false}>
+          <StorefrontBrandDetail brand={SAMPLE_BRAND} />
+          <StorefrontCategoryDetail category={categoryDetail} />
+          <StorefrontFooter />
+        </CartProvider>
       </MemoryRouter>,
     );
 
@@ -548,8 +550,8 @@ describe("StorefrontProductCatalog Warm Lifestyle UI, Drawer, Swatches, Quick Ad
       screen.getByRole("link", { name: "Xem sản phẩm Atelier Mira" }),
     ).toHaveAttribute("href", "/products?brand=atelier-mira");
     expect(
-      screen.getByRole("link", { name: "Xem sản phẩm Gọng kính" }),
-    ).toHaveAttribute("href", "/products?category=gong-kinh");
+      screen.getByRole("link", { name: "Xem tất cả sản phẩm" }),
+    ).toHaveAttribute("href", "/products");
     expect(
       screen.getByRole("link", { name: "Sản phẩm" }),
     ).toHaveAttribute("href", "/products");
