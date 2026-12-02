@@ -12,6 +12,11 @@ import {
   destroySession,
   getSessionFromRequest,
 } from "./session.server";
+import {
+  evictRefreshTokens,
+  peekRecentRefresh,
+  runSingleFlightRefresh,
+} from "./refresh-single-flight.server";
 
 /**
  * Danh tính trình duyệt gửi kèm mọi lời gọi API của request SSR này. Không có bí
@@ -108,6 +113,13 @@ export async function createServerApi(
   let dirty = false;
   let invalid = false;
 
+  const recentTokens = peekRecentRefresh(tokens.refreshToken);
+  if (recentTokens) {
+    tokens.accessToken = recentTokens.accessToken;
+    tokens.refreshToken = recentTokens.refreshToken;
+    dirty = true;
+  }
+
   const client = createApiClient({
     baseURL: serverEnv.apiBaseUrl,
     timeoutMs: serverEnv.apiTimeoutMs,
@@ -117,21 +129,23 @@ export async function createServerApi(
     },
     refresh: {
       getRefreshToken: () => tokens.refreshToken,
-      performRefresh: async (refreshToken) => {
-        const res = await authApi.refresh(refreshApi, {
-          refresh_token: refreshToken,
-        });
-        return {
-          accessToken: res.access_token,
-          refreshToken: res.refresh_token,
-        };
-      },
+      performRefresh: (refreshToken) =>
+        runSingleFlightRefresh(refreshToken, async () => {
+          const res = await authApi.refresh(refreshApi, {
+            refresh_token: refreshToken,
+          });
+          return {
+            accessToken: res.access_token,
+            refreshToken: res.refresh_token,
+          };
+        }),
       onTokensRefreshed: ({ accessToken, refreshToken }) => {
         tokens.accessToken = accessToken;
         tokens.refreshToken = refreshToken;
         dirty = true;
       },
       onRefreshFailed: () => {
+        evictRefreshTokens(tokens.refreshToken);
         invalid = true;
       },
     },

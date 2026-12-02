@@ -7,6 +7,7 @@ import {
   useNavigation,
   useRevalidator,
   useRouteError,
+  type ShouldRevalidateFunctionArgs,
 } from "react-router";
 import type { Route } from "./+types/admin-layout";
 import { AdminFooter } from "~/components/layout/admin/AdminFooter";
@@ -18,6 +19,31 @@ import { useAdminSidebar } from "~/features/admin-shell/hooks/useAdminSidebar";
 import { requireAdmin } from "~/lib/auth.server";
 import "~/components/layout/layout.css";
 import "~/features/admin-shell/styles/admin-shell.css";
+
+function isAdminPathname(pathname: string): boolean {
+  return pathname === "/admin" || pathname.startsWith("/admin/");
+}
+
+export function shouldRevalidate({
+  currentUrl,
+  nextUrl,
+  formMethod,
+  defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs): boolean {
+  if (formMethod) {
+    return defaultShouldRevalidate;
+  }
+  if (!isAdminPathname(currentUrl.pathname) || !isAdminPathname(nextUrl.pathname)) {
+    return defaultShouldRevalidate;
+  }
+  if (
+    currentUrl.pathname === nextUrl.pathname &&
+    currentUrl.search === nextUrl.search
+  ) {
+    return defaultShouldRevalidate;
+  }
+  return false;
+}
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const auth = await requireAdmin(request, context);

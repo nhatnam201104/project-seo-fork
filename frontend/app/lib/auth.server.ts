@@ -1,5 +1,5 @@
 import { redirect, type AppLoadContext } from "react-router";
-import { isApiError } from "~/core/api";
+import { isAbortError, isApiError, toAbortError } from "~/core/api";
 import * as authApi from "~/features/auth/api/auth.api";
 import { clearPendingVerification } from "~/features/auth/services/pending-verification.server";
 import { ROLE, type RoleCode } from "~/core/domain/enums";
@@ -15,6 +15,7 @@ import {
   createServerApi,
   type ServerApiContext,
 } from "./http.server";
+import { evictRefreshTokens } from "./refresh-single-flight.server";
 import { clearCartToken, readCartToken } from "./cart-cookie.server";
 import * as cartApi from "~/features/cart/api/cart.api";
 
@@ -41,6 +42,7 @@ export async function createUserSession(input: {
   request?: Request;
   context?: AppLoadContext;
 }): Promise<Response> {
+  evictRefreshTokens(input.refreshToken);
   const session = await getSession();
   session.set("accessToken", input.accessToken);
   session.set("refreshToken", input.refreshToken);
@@ -134,6 +136,9 @@ async function resolveRequiredUser(
   try {
     auth.user = await authApi.getMe(auth.client, request.signal);
   } catch (error) {
+    if (isAbortError(error, request.signal)) {
+      throw toAbortError(error);
+    }
     const setCookie = await auth.commit();
     const headers = new Headers();
     if (setCookie) headers.append("Set-Cookie", setCookie);

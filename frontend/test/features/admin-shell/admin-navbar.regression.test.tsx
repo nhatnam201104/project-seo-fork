@@ -9,7 +9,10 @@ vi.hoisted(() => {
   process.env.SESSION_SECRET = "test-session-secret-at-least-32-characters";
 });
 
-import AdminLayout, { ErrorBoundary as AdminErrorBoundary } from "~/layouts/admin-layout";
+import AdminLayout, {
+  ErrorBoundary as AdminErrorBoundary,
+  shouldRevalidate as adminLayoutShouldRevalidate,
+} from "~/layouts/admin-layout";
 
 interface MediaQueryController {
   setMatches: (nextMatches: boolean) => void;
@@ -76,8 +79,8 @@ function createControllableMatchMedia(initialMatches: boolean): MediaQueryContro
 
 function renderAdminApp(options?: {
   initialEntry?: string;
-  brandsLoader?: () => Promise<unknown> | unknown;
-  categoriesLoader?: () => Promise<unknown> | unknown;
+  brandsLoader?: (args: { request: Request }) => Promise<unknown> | unknown;
+  categoriesLoader?: (args: { request: Request }) => Promise<unknown> | unknown;
 }) {
   const router = createMemoryRouter(
     [
@@ -108,6 +111,26 @@ function renderAdminApp(options?: {
           {
             path: "products",
             element: <h1>Quản lý sản phẩm</h1>,
+          },
+          {
+            path: "orders",
+            element: <h1>Đơn hàng</h1>,
+          },
+          {
+            path: "promotions",
+            element: <h1>Khuyến mãi</h1>,
+          },
+          {
+            path: "blog",
+            element: <h1>Bài viết</h1>,
+          },
+          {
+            path: "reviews",
+            element: <h1>Đánh giá</h1>,
+          },
+          {
+            path: "users",
+            element: <h1>Người dùng</h1>,
           },
         ],
       },
@@ -338,5 +361,178 @@ describe("Admin navbar hotfix regression suite", () => {
       "utf8",
     );
     expect(chartSource).toMatch(/<ResponsiveContainer[\s\S]*?debounce=\{\d+\}/);
+  });
+
+  it("synchronizes full-width admin frame alignment and subtracts header height from desktop sidebar", () => {
+    const shellCss = readFileSync("app/features/admin-shell/styles/admin-shell.css", "utf8");
+    const layoutCss = readFileSync("app/components/layout/layout.css", "utf8");
+
+    expect(shellCss).toMatch(/--admin-header-height:\s*73px;/);
+    expect(shellCss).toMatch(/--admin-shell-gutter:\s*clamp\(/);
+    expect(shellCss).toMatch(/\.admin-shell-body\s*\{[\s\S]*?width:\s*100%;/);
+    expect(shellCss).toMatch(/\.admin-shell-body\s*\{[\s\S]*?margin-inline:\s*0;/);
+    expect(shellCss).not.toMatch(/width:\s*min\(100%,\s*1680px\)/);
+    expect(shellCss).toMatch(
+      /\.admin-sidebar\s*\{[\s\S]*?top:\s*var\(--admin-header-height,\s*73px\);[\s\S]*?height:\s*calc\(100svh - var\(--admin-header-height,\s*73px\)\);/,
+    );
+    expect(shellCss).toMatch(
+      /@media\s*\(max-width:\s*880px\)\s*\{[\s\S]*?\.admin-sidebar\s*\{[\s\S]*?height:\s*100svh;/,
+    );
+
+    expect(layoutCss).toMatch(
+      /\.admin-preview \.admin-header\s*\{[\s\S]*?padding:\s*14px var\(--admin-shell-gutter/,
+    );
+    expect(layoutCss).toMatch(
+      /\.admin-preview \.admin-footer\s*\{[\s\S]*?padding-inline:\s*var\(--admin-shell-gutter/,
+    );
+    expect(layoutCss).not.toMatch(/calc\(\(100vw - 1360px\)\s*\/\s*2 \+ 20px\)/);
+  });
+
+  it("skips admin-layout revalidation across internal /admin/* navigations while preserving mutations, boundary crossings, and manual revalidate", async () => {
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/admin"),
+        nextUrl: new URL("http://localhost/admin/orders"),
+        currentParams: {},
+        nextParams: {},
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/admin/brands?page=1"),
+        nextUrl: new URL("http://localhost/admin/brands?page=2"),
+        currentParams: {},
+        nextParams: {},
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/admin/brands"),
+        nextUrl: new URL("http://localhost/admin/brands"),
+        currentParams: {},
+        nextParams: {},
+        formMethod: "POST",
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/"),
+        nextUrl: new URL("http://localhost/admin"),
+        currentParams: {},
+        nextParams: {},
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/admin"),
+        nextUrl: new URL("http://localhost/"),
+        currentParams: {},
+        nextParams: {},
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      adminLayoutShouldRevalidate({
+        currentUrl: new URL("http://localhost/admin/brands"),
+        nextUrl: new URL("http://localhost/admin/brands"),
+        currentParams: {},
+        nextParams: {},
+        defaultShouldRevalidate: true,
+      }),
+    ).toBe(true);
+
+    const layoutLoader = vi.fn(async () => ({
+      user: { id: "admin-1", email: "admin@test.local", role: "ADMIN" },
+    }));
+    const user = userEvent.setup();
+
+    const router = createMemoryRouter(
+      [
+        {
+          id: "admin-layout",
+          loader: layoutLoader,
+          shouldRevalidate: adminLayoutShouldRevalidate,
+          element: <AdminLayout />,
+          HydrateFallback: () => null,
+          children: [
+            { path: "admin", element: <h1>Tổng quan kinh doanh</h1> },
+            { path: "admin/orders", element: <h1>Đơn hàng</h1> },
+            { path: "admin/promotions", element: <h1>Khuyến mãi</h1> },
+            { path: "admin/blog", element: <h1>Bài viết</h1> },
+            { path: "admin/reviews", element: <h1>Đánh giá</h1> },
+            { path: "admin/users", element: <h1>Người dùng</h1> },
+          ],
+        },
+      ],
+      { initialEntries: ["/admin"] },
+    );
+
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: "Tổng quan kinh doanh" })).toBeInTheDocument();
+    expect(layoutLoader).toHaveBeenCalledTimes(1);
+
+    const targets = [
+      { label: "Đơn hàng", heading: "Đơn hàng" },
+      { label: "Khuyến mãi", heading: "Khuyến mãi" },
+      { label: "Bài viết", heading: "Bài viết" },
+      { label: "Đánh giá", heading: "Đánh giá" },
+      { label: "Người dùng", heading: "Người dùng" },
+      { label: "Tổng quan", heading: "Tổng quan kinh doanh" },
+    ];
+
+    for (let index = 0; index < 120; index += 1) {
+      const target = targets[index % targets.length]!;
+      await user.click(screen.getByRole("link", { name: target.label }));
+    }
+
+    expect(
+      await screen.findByRole("heading", { name: targets[119 % targets.length]!.heading }),
+    ).toBeInTheDocument();
+    expect(layoutLoader).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears pending sidebar highlight without showing 503 ErrorBoundary when rapid clicks abort an in-flight loader", async () => {
+    const user = userEvent.setup();
+    let brandsAborted = false;
+
+    renderAdminApp({
+      brandsLoader: ({ request }: { request: Request }) =>
+        new Promise((_resolve, reject) => {
+          request.signal.addEventListener("abort", () => {
+            brandsAborted = true;
+            reject(new DOMException("Yêu cầu đã bị huỷ.", "AbortError"));
+          });
+        }),
+      categoriesLoader: async () => null,
+    });
+
+    await screen.findByRole("heading", { name: "Tổng quan kinh doanh" });
+    const brandsLink = screen.getByRole("link", { name: "Thương hiệu" });
+    const categoriesLink = screen.getByRole("link", { name: "Danh mục" });
+
+    await user.click(brandsLink);
+    expect(brandsLink).toHaveClass("is-pending");
+
+    await user.click(categoriesLink);
+    expect(
+      await screen.findByRole("heading", { name: "Quản lý danh mục" }),
+    ).toBeInTheDocument();
+    expect(brandsAborted).toBe(true);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    const navLinks = screen.getAllByRole("link").filter((link) => link.closest("#admin-sidebar"));
+    expect(navLinks.filter((link) => link.classList.contains("is-active"))).toEqual([categoriesLink]);
+    expect(navLinks.filter((link) => link.classList.contains("is-pending"))).toEqual([]);
+    expect(brandsLink).not.toHaveClass("is-pending");
+    expect(brandsLink).not.toHaveClass("is-active");
   });
 });
