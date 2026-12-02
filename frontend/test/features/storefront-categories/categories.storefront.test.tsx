@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -77,6 +77,7 @@ import {
   parseCategoryDetailProductQuery,
   parseStorefrontCategoryQuery,
   resolveCategoryProductCount,
+  resolveRequestOrigin,
   resolveSiblingCategories,
 } from "~/features/storefront-categories/lib/storefront-category-query";
 import {
@@ -975,10 +976,19 @@ describe("AC-03, AC-04, AC-05 & AC-07: StorefrontCategoryDetail & In-page Catego
 
     const subSection = screen.getByTestId("category-subcategories");
     expect(subSection).toHaveAttribute("aria-label", "Danh mục con");
-    expect(
-      within(subSection).getByRole("link", { name: /Kính râm/ }),
-    ).toHaveAttribute("href", "/categories/kinh-ram");
-    expect(within(subSection).getByText(/9 sản phẩm/)).toBeInTheDocument();
+    const kinhRamSubLink = within(subSection).getByRole("link", {
+      name: /Kính râm/,
+    });
+    expect(kinhRamSubLink).toHaveAttribute("href", "/categories/kinh-ram");
+    expect(within(kinhRamSubLink).getByText(/9 sản phẩm/)).toBeInTheDocument();
+    const gongKinhSubLink = within(subSection).getByRole("link", {
+      name: /Gọng kính cận/,
+    });
+    expect(gongKinhSubLink).toHaveAttribute(
+      "href",
+      "/categories/gong-kinh-can",
+    );
+    expect(within(gongKinhSubLink).getByText(/9 sản phẩm/)).toBeInTheDocument();
     expect(screen.queryByTestId("category-siblings")).toBeNull();
 
     cleanup();
@@ -1514,3 +1524,387 @@ describe("AC-03, AC-04, AC-05 & AC-07: StorefrontCategoryDetail & In-page Catego
     ).toHaveAttribute("href", "/categories");
   });
 });
+
+function LocationSpy() {
+  const location = useLocation();
+  return (
+    <span data-testid="current-location">
+      {location.pathname}
+      {location.search}
+    </span>
+  );
+}
+
+describe("Phase 2 Edge Cases: Boundary, Error, Auth, SSR & In-page Filter Navigation", () => {
+  it("resolveRequestOrigin, buildCategoryDetailMeta & buildCategoryDetailJsonLd xử lý an toàn URL/ảnh không hợp lệ và dữ liệu rỗng", () => {
+    const proxiedReq = new Request("http://internal:3000/categories/mat-kinh", {
+      headers: {
+        "X-Forwarded-Host": "projectsale.vn, proxy.local",
+        "X-Forwarded-Proto": "https, http",
+      },
+    });
+    expect(resolveRequestOrigin(proxiedReq)).toBe("https://projectsale.vn");
+
+    const unsafeProtoReq = new Request("https://projectsale.vn/categories", {
+      headers: {
+        "X-Forwarded-Host": "evil.example",
+        "X-Forwarded-Proto": "javascript",
+      },
+    });
+    expect(resolveRequestOrigin(unsafeProtoReq)).toBe("https://projectsale.vn");
+
+    const encodedSlugCategory: CategoryDetail = {
+      ...sampleLeafWithParentDetail,
+      slug: "kinh ram&special",
+      image_url: "javascript:alert(1)",
+      meta_title: "   ",
+      meta_description: null,
+      breadcrumb: [],
+    };
+    const meta = buildCategoryDetailMeta({
+      origin: "https://projectsale.vn",
+      category: encodedSlugCategory,
+      hasSubFilters: false,
+    });
+    expect(meta).toContainEqual({
+      title: "Kính râm — Danh mục sản phẩm — ProjectSale",
+    });
+    expect(meta).toContainEqual({
+      tagName: "link",
+      rel: "canonical",
+      href: "https://projectsale.vn/categories/kinh%20ram%26special",
+    });
+    expect(
+      meta.some((item) => "property" in item && item.property === "og:image"),
+    ).toBe(false);
+
+    const emptyJsonLd = buildCategoryDetailJsonLd({
+      origin: "https://projectsale.vn",
+      category: encodedSlugCategory,
+      products: [
+        {
+          ...sampleProducts[1]!,
+          thumbnail_url: "   ",
+        },
+      ],
+    });
+    expect(emptyJsonLd[0]).toMatchObject({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { position: 1, name: "Trang chủ" },
+        { position: 2, name: "Danh mục" },
+        {
+          position: 3,
+          name: "Kính râm",
+          item: "https://projectsale.vn/categories/kinh%20ram%26special",
+        },
+      ],
+    });
+    const itemList = emptyJsonLd[1] as {
+      itemListElement: Array<Record<string, unknown>>;
+    };
+    expect(itemList.itemListElement[0]).not.toHaveProperty("image");
+
+    expect(
+      resolveSiblingCategories(
+        { ...sampleLeafWithParentDetail, path: "" },
+        sampleFacets.categories,
+      ),
+    ).toEqual([]);
+
+    const deepSiblings = resolveSiblingCategories(
+      {
+        id: GRAND_ID,
+        slug: "kinh-ram-phan-cuc",
+        path: "/1/2/3/",
+        parent_id: CHILD_ID,
+        breadcrumb: [],
+      },
+      [
+        ...sampleFacets.categories,
+        {
+          id: "77777777-7777-4777-8777-777777777777",
+          slug: "kinh-ram-doi-mau",
+          name: "Kính râm đổi màu",
+          path: "/1/2/7/",
+          depth: 2,
+          count: 5,
+        },
+      ],
+    );
+    expect(deepSiblings.map((item) => item.slug)).toEqual([
+      "kinh-ram-phan-cuc",
+      "kinh-ram-doi-mau",
+    ]);
+  });
+
+  it("categoryDetailLoader & categoriesLoader xử lý slug rỗng/503, lỗi savedItems/facets khi đăng nhập, forward Set-Cookie và lỗi listCategories", async () => {
+    let emptySlugError: unknown;
+    try {
+      await categoryDetailLoader({
+        request: new Request("https://projectsale.vn/categories/%20"),
+        params: { slug: "   " },
+        context: {} as never,
+        url: new URL("https://projectsale.vn/categories/%20"),
+        pattern: "/categories/:slug",
+      });
+    } catch (error) {
+      emptySlugError = error;
+    }
+    expect(emptySlugError).toMatchObject({ init: { status: 404 } });
+
+    categoryApi.getCategoryBySlug.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    let error503: unknown;
+    try {
+      await categoryDetailLoader({
+        request: new Request("https://projectsale.vn/categories/mat-kinh"),
+        params: { slug: "mat-kinh" },
+        context: {} as never,
+        url: new URL("https://projectsale.vn/categories/mat-kinh"),
+        pattern: "/categories/:slug",
+      });
+    } catch (error) {
+      error503 = error;
+    }
+    expect(error503).toMatchObject({ init: { status: 503 } });
+
+    categoryApi.getCategoryBySlug.mockResolvedValueOnce(sampleDetail);
+    getAuthMock.mockResolvedValueOnce({
+      user: { id: "u-2" } as never,
+      isAuthenticated: true,
+      client: { tag: "authed" },
+      commit: (async () =>
+        "ps_session=rotated; Path=/; HttpOnly") as unknown as () => Promise<null>,
+    });
+    productApi.getProductFacets.mockRejectedValueOnce(new Error("FACETS_503"));
+    cartApi.getSavedItems.mockRejectedValueOnce(new Error("SAVED_TIMEOUT"));
+
+    const rawRes = (await categoryDetailLoader({
+      request: new Request(
+        "https://projectsale.vn/categories/mat-kinh?brand=atelier-mira&gender=UNISEX&color=%C4%90en&faceTag=M%E1%BA%B7t%20tr%C3%B2n&minPrice=500000&maxPrice=2000000&inStock=true&q=solaris&page=2",
+      ),
+      params: { slug: "mat-kinh" },
+      context: {} as never,
+      url: new URL(
+        "https://projectsale.vn/categories/mat-kinh?brand=atelier-mira&gender=UNISEX&color=%C4%90en&faceTag=M%E1%BA%B7t%20tr%C3%B2n&minPrice=500000&maxPrice=2000000&inStock=true&q=solaris&page=2",
+      ),
+      pattern: "/categories/:slug",
+    })) as unknown as {
+      data: {
+        facets: ProductFacets;
+        savedItems: unknown;
+        productsLoadError: string | null;
+      };
+      init?: { headers?: Headers };
+    };
+
+    expect(rawRes.init?.headers?.get("Set-Cookie")).toBe(
+      "ps_session=rotated; Path=/; HttpOnly",
+    );
+    const dataPayload = rawRes.data;
+    expect(dataPayload.facets).toEqual(EMPTY_PRODUCT_FACETS);
+    expect(dataPayload.savedItems).toEqual([]);
+    expect(dataPayload.productsLoadError).toBeNull();
+    expect(productApi.listProducts).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        category: "mat-kinh",
+        brand: "atelier-mira",
+        gender: "UNISEX",
+        color: "Đen",
+        faceTag: "Mặt tròn",
+        minPrice: 500_000,
+        maxPrice: 2_000_000,
+        inStock: true,
+        q: "solaris",
+        page: 1,
+      }),
+      expect.anything(),
+    );
+
+    categoryApi.listCategories.mockRejectedValueOnce(new Error("CATEGORIES_503"));
+    const dirErr = await categoriesLoader({
+      request: new Request("https://projectsale.vn/categories"),
+      params: {},
+      context: {} as never,
+      url: new URL("https://projectsale.vn/categories"),
+      pattern: "/categories",
+    });
+    expect(dirErr.loadError).toBeTruthy();
+
+    const dirRouter = createMemoryRouter(
+      [
+        {
+          path: "/categories",
+          element: (
+            <StorefrontCategoryDirectory
+              pageData={dirErr.pageData}
+              tree={dirErr.tree}
+              facets={dirErr.facets}
+              query={dirErr.query}
+              loadError={dirErr.loadError}
+            />
+          ),
+        },
+      ],
+      { initialEntries: ["/categories"] },
+    );
+    render(<RouterProvider router={dirRouter} />);
+    const dirAlert = screen.getByRole("alert");
+    expect(dirAlert).toHaveTextContent("Tạm thời chưa thể tải danh sách danh mục");
+    expect(
+      within(dirAlert).getByRole("button", { name: "Thử lại" }),
+    ).toBeInTheDocument();
+
+    cleanup();
+    const error503Router = createMemoryRouter(
+      [
+        {
+          path: "*",
+          element: (
+            <CategoryDetailErrorBoundary
+              params={{ slug: "mat-kinh" }}
+              error={new Error("503 Service Unavailable")}
+            />
+          ),
+        },
+      ],
+      { initialEntries: ["/categories/mat-kinh"] },
+    );
+    render(<RouterProvider router={error503Router} />);
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Không thể tải trang danh mục",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Quay lại danh sách danh mục" }),
+    ).toHaveAttribute("href", "/categories");
+  });
+
+  it("StorefrontCategoryDetail xử lý trang vượt giới hạn, hoán đổi khoảng giá, leaf compact không ảnh, out-of-stock QuickAdd và Drawer cập nhật URL theo /categories/:slug", async () => {
+    const outOfRangeRouter = createMemoryRouter(
+      [
+        {
+          path: "/categories/:slug",
+          element: (
+            <CartProvider isAuthenticated={false}>
+              <StorefrontCategoryDetail
+                category={{
+                  ...sampleLeafWithParentDetail,
+                  image_url: null,
+                }}
+                facets={EMPTY_PRODUCT_FACETS}
+                productsPage={{
+                  content: [],
+                  totalElements: 18,
+                  totalPages: 2,
+                  number: 98,
+                  size: 12,
+                }}
+                productQuery={parseCategoryDetailProductQuery(
+                  new URL(
+                    "https://projectsale.vn/categories/kinh-ram?minPrice=2000000&maxPrice=500000&page=99",
+                  ),
+                )}
+              />
+            </CartProvider>
+          ),
+        },
+      ],
+      {
+        initialEntries: [
+          "/categories/kinh-ram?minPrice=2000000&maxPrice=500000&page=99",
+        ],
+      },
+    );
+    render(<RouterProvider router={outOfRangeRouter} />);
+
+    expect(screen.getByTestId("category-hero")).toHaveAttribute(
+      "data-hero-variant",
+      "compact",
+    );
+    const siblingsNav = screen.getByTestId("category-siblings");
+    expect(
+      within(siblingsNav).getByRole("link", { name: "Tất cả Mắt kính" }),
+    ).toHaveAttribute("href", "/categories/mat-kinh");
+    expect(
+      within(siblingsNav).getByRole("link", { name: /^Kính râm$/ }),
+    ).toHaveAttribute("aria-current", "page");
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Khoảng giá đã được tự động điều chỉnh/,
+    );
+    const outOfRangeBox = screen.getByTestId("category-empty-filtered");
+    expect(
+      within(outOfRangeBox).getByRole("link", { name: "Quay về trang 1" }),
+    ).toHaveAttribute(
+      "href",
+      "/categories/kinh-ram?minPrice=500000&maxPrice=2000000",
+    );
+    expect(
+      within(outOfRangeBox).getByRole("link", { name: "Đặt lại bộ lọc" }),
+    ).toHaveAttribute("href", "/categories/kinh-ram");
+
+    cleanup();
+    const interactiveRouter = createMemoryRouter(
+      [
+        {
+          path: "/categories/:slug",
+          element: (
+            <CartProvider isAuthenticated={false}>
+              <LocationSpy />
+              <StorefrontCategoryDetail
+                category={sampleDetail}
+                facets={sampleFacets}
+                productsPage={{
+                  content: [sampleProducts[1]!],
+                  totalElements: 1,
+                  totalPages: 1,
+                  number: 0,
+                  size: 12,
+                }}
+                productQuery={parseCategoryDetailProductQuery(
+                  new URL("https://projectsale.vn/categories/mat-kinh"),
+                )}
+              />
+            </CartProvider>
+          ),
+        },
+      ],
+      { initialEntries: ["/categories/mat-kinh"] },
+    );
+    render(<RouterProvider router={interactiveRouter} />);
+
+    const oosCard = document.querySelector<HTMLElement>(
+      '[data-product-id="prod-2"]',
+    )!;
+    expect(within(oosCard).getByText("Tạm hết hàng")).toBeInTheDocument();
+    expect(
+      within(oosCard).getByRole("button", { name: "Hết hàng" }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Bộ lọc/i }));
+    const drawer = screen.getByRole("dialog", { name: "Bộ lọc sản phẩm" });
+    const materialToggle = within(drawer).getByRole("button", {
+      name: /Chất liệu gọng/i,
+    });
+    if (materialToggle.getAttribute("aria-expanded") !== "true") {
+      fireEvent.click(materialToggle);
+    }
+    fireEvent.click(within(drawer).getByLabelText(/Acetate/));
+    await waitFor(() => {
+      expect(screen.getByTestId("current-location").textContent).toBe(
+        "/categories/mat-kinh?material=Acetate",
+      );
+    });
+
+    const backdrop = document.querySelector<HTMLButtonElement>(
+      ".plp-drawer-backdrop",
+    )!;
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole("dialog", { name: "Bộ lọc sản phẩm" })).toBeNull();
+  });
+});
+
