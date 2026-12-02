@@ -14,6 +14,9 @@ export function createMockAdminResourceService(
   let records = initialRecords.map(freezeRecord);
 
   return {
+    snapshot() {
+      return records.map(freezeRecord);
+    },
     async list() {
       return records.map(freezeRecord);
     },

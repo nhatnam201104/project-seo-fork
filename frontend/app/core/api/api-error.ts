@@ -22,6 +22,7 @@ export type ApiError = {
    * (vd: 404/405 trần do endpoint chưa tồn tại) và `message` chỉ là chuỗi mặc định phía client.
    */
   bare?: boolean;
+  aborted?: boolean;
   cause?: unknown;
 };
 
@@ -34,12 +35,59 @@ export function isApiError(value: unknown): value is ApiError {
   );
 }
 
+export function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (axios.isCancel(error)) {
+    return true;
+  }
+  if (isApiError(error)) {
+    if (error.aborted) {
+      return true;
+    }
+    if (error.cause !== undefined && error.cause !== error && isAbortError(error.cause)) {
+      return true;
+    }
+  }
+  if (axios.isAxiosError(error)) {
+    return (
+      error.code === "ERR_CANCELED" ||
+      error.name === "CanceledError" ||
+      error.name === "AbortError"
+    );
+  }
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { name?: unknown; code?: unknown };
+    if (candidate.name === "AbortError" || candidate.name === "CanceledError") {
+      return true;
+    }
+    if (candidate.code === "ERR_CANCELED") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function toAbortError(error?: unknown): DOMException {
+  if (error instanceof DOMException && error.name === "AbortError") {
+    return error;
+  }
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : isApiError(error) && error.message
+        ? error.message
+        : "Yêu cầu đã bị huỷ.";
+  return new DOMException(message, "AbortError");
+}
+
 /** Chuyển bất kỳ lỗi nào (Axios / network / timeout / abort) về ApiError. */
 export function mapAxiosError(error: unknown): ApiError {
   // Retried requests may already have passed through the response interceptor.
   if (isApiError(error) && !axios.isAxiosError(error)) return error;
-  if (axios.isCancel(error)) {
-    return { status: 0, message: "Yêu cầu đã bị huỷ.", cause: error };
+  if (isAbortError(error)) {
+    return { status: 0, message: "Yêu cầu đã bị huỷ.", aborted: true, cause: error };
   }
 
   if (!axios.isAxiosError(error)) {

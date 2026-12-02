@@ -106,7 +106,11 @@
 }
 
 .admin-preview .admin-header {
-  padding: 14px max(20px, calc((100vw - 1360px) / 2 + 20px));
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  min-height: var(--admin-header-height, 73px);
+  padding: 14px var(--admin-shell-gutter, clamp(16px, 2vw, 24px));
   border-color: var(--adm-border);
   background: color-mix(in srgb, var(--adm-page) 88%, transparent);
   color: var(--adm-ink);
@@ -177,7 +181,7 @@
 }
 
 .admin-preview .admin-footer {
-  padding-inline: max(20px, calc((100vw - 1360px) / 2 + 20px));
+  padding-inline: var(--admin-shell-gutter, clamp(16px, 2vw, 24px));
   border-color: var(--adm-border);
   background: var(--adm-page);
   color: var(--adm-ink-muted);
@@ -208,5 +212,11 @@
 
 @media (max-width: 880px) {
   .admin-header__menu { display: grid; }
-  .admin-preview .admin-header { padding-inline: 14px; }
+  .admin-preview .admin-header {
+    position: static;
+    padding-inline: 14px;
+  }
+  .admin-preview .admin-footer {
+    padding-inline: 14px;
+  }
 }

@@ -36,7 +36,7 @@ export function applyRefreshInterceptor(
   instance.interceptors.response.use(
     (response) => response,
     async (error: unknown) => {
-      if (!axios.isAxiosError(error) || axios.isCancel(error)) {
+      if (!axios.isAxiosError(error) || axios.isCancel(error) || error.code === "ERR_CANCELED") {
         return Promise.reject(error);
       }
 
@@ -73,6 +73,10 @@ export function applyRefreshInterceptor(
         }
 
         const tokens = await refreshPromise;
+
+        if (config.signal?.aborted) {
+          return Promise.reject(new axios.CanceledError("Yêu cầu đã bị huỷ.", config));
+        }
 
         // Gắn token mới cho lần retry (headers là AxiosHeaders → dùng .set).
         config.headers.set("Authorization", `Bearer ${tokens.accessToken}`);
