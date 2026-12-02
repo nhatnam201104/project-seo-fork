@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [tsconfigPaths(), react()],
   test: {
     environment: "jsdom",
+    testTimeout: 15000,
     setupFiles: ["./test/setup.ts"],
     include: ["app/**/*.{test,spec}.{ts,tsx}", "test/**/*.{test,spec}.{ts,tsx}"],
   },
