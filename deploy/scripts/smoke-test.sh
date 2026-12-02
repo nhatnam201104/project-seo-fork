@@ -269,6 +269,8 @@ check fe-home           "FE / (SSR + SEO)"                 "$FRONTEND_URL/" 200 
 check fe-cart           "FE /cart (SSR + noindex + no-store)" "$FRONTEND_URL/cart" 200 html-title html-desc html-noindex html-single-h1 header-contains:cache-control:no-store
 check fe-brands         "FE /brands (SSR + SEO)"           "$FRONTEND_URL/brands" 200 html-title html-desc html-canonical html-h1
 check fe-categories     "FE /categories (SSR + SEO)"       "$FRONTEND_URL/categories" 200 html-title html-desc html-canonical html-og-title html-single-h1
+check fe-categories-detail "FE /categories/:slug (SSR + SEO + In-page PLP)" "$FRONTEND_URL/categories/gong-kinh" 200 html-title html-desc html-canonical html-og-title html-single-h1 contains:gong-kinh-tron-acetate-titanium
+check fe-categories-leaf   "FE /categories/:slug lá (SSR + SEO)" "$FRONTEND_URL/categories/gong-kinh-tron" 200 html-title html-desc html-canonical html-og-title html-single-h1 contains:gong-kinh-tron-acetate-titanium
 check fe-categories-404 "FE /categories/:slug không tồn tại trả 404" "$FRONTEND_URL/categories/non-existent-slug-smoke" 404
 check fe-products       "FE /products (SSR + SEO)"         "$FRONTEND_URL/products" 200 html-title html-desc html-canonical html-og-title html-single-h1 contains:gong-kinh-tron-acetate-titanium
 check fe-products-detail "FE /products/:slug (SSR + SEO)"  "$FRONTEND_URL/products/gong-kinh-tron-acetate-titanium" 200 html-title html-desc html-canonical html-og-title html-single-h1

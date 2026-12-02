@@ -22,6 +22,8 @@ interface ProductCardProps {
   readonly initialSaved?: boolean;
   readonly showQuickAdd?: boolean;
   readonly showWishlist?: boolean;
+  readonly showRating?: boolean;
+  readonly hideInStockBadge?: boolean;
 }
 
 function quickVariantLabel(
@@ -49,6 +51,8 @@ export function ProductCard({
   initialSaved = false,
   showQuickAdd = true,
   showWishlist = true,
+  showRating = true,
+  hideInStockBadge = false,
 }: ProductCardProps) {
   const cart = useOptionalCart();
   const pushToast = useNotificationStore((s) => s.push);
@@ -231,15 +235,15 @@ export function ProductCard({
           ) : null}
         </Link>
 
-        <span
-          className={
-            product.in_stock
-              ? "plp-card__badge"
-              : "plp-card__badge plp-card__badge--out"
-          }
-        >
-          {product.in_stock ? "Còn hàng" : "Hết hàng"}
-        </span>
+        {product.in_stock ? (
+          hideInStockBadge ? null : (
+            <span className="plp-card__badge">Còn hàng</span>
+          )
+        ) : (
+          <span className="plp-card__badge plp-card__badge--out">
+            {hideInStockBadge ? "Tạm hết hàng" : "Hết hàng"}
+          </span>
+        )}
 
         {showWishlist ? (
           <button
@@ -303,18 +307,20 @@ export function ProductCard({
 
         <div className="plp-card__meta-row">
           <p className="plp-card__price">{formatVnd(activePrice)}</p>
-          <span className="plp-card__rating">
-            {product.review_count > 0 ? (
-              <>
-                <span className="plp-card__star" aria-hidden="true">
-                  ★
-                </span>{" "}
-                {product.rating_avg.toFixed(1)} ({product.review_count})
-              </>
-            ) : (
-              "Chưa có đánh giá"
-            )}
-          </span>
+          {showRating ? (
+            <span className="plp-card__rating">
+              {product.review_count > 0 ? (
+                <>
+                  <span className="plp-card__star" aria-hidden="true">
+                    ★
+                  </span>{" "}
+                  {product.rating_avg.toFixed(1)} ({product.review_count})
+                </>
+              ) : (
+                "Chưa có đánh giá"
+              )}
+            </span>
+          ) : null}
         </div>
 
         {showQuickAdd ? (

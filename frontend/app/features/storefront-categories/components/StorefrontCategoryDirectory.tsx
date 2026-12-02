@@ -16,22 +16,40 @@ interface StorefrontCategoryDirectoryProps {
   readonly pageData: Page<CategoryItem>;
   readonly tree: ReadonlyArray<CategoryTreeNode>;
   readonly query: StorefrontCategoryQuery;
+  readonly categoryCountMap?: ReadonlyMap<string, number>;
   readonly loadError?: string | null;
+}
+
+function collectDescendants(
+  nodes: ReadonlyArray<CategoryTreeNode>,
+): CategoryTreeNode[] {
+  const items: CategoryTreeNode[] = [];
+  for (const node of nodes) {
+    items.push(node);
+    if (node.children.length > 0) {
+      items.push(...collectDescendants(node.children));
+    }
+  }
+  return items;
 }
 
 export function StorefrontCategoryDirectory({
   pageData,
   tree,
   query,
+  categoryCountMap,
   loadError = null,
 }: StorefrontCategoryDirectoryProps) {
   const revalidator = useRevalidator();
   const hasFilters = Boolean(query.q) || query.sort !== "name,asc";
-  const showHierarchy = !hasFilters && tree.length > 0;
+  const showGroupedShowcase = !hasFilters && tree.length > 0;
   const totalPages = Math.max(1, pageData.totalPages);
   const currentPage = query.page;
   const hasPrevPage = currentPage > 1;
   const hasNextPage = currentPage < pageData.totalPages;
+
+  const resolveCount = (slug: string, fallback: number): number =>
+    categoryCountMap?.get(slug.trim()) ?? fallback;
 
   return (
     <section
@@ -40,18 +58,16 @@ export function StorefrontCategoryDirectory({
     >
       <div className="sf-cats__container">
         <header className="sf-cats__header">
-          <div>
-            <p className="sf-cats__eyebrow">CATEGORY DIRECTORY / PROJECTSALE</p>
+          <div className="sf-cats__header-main">
             <h1 id="storefront-categories-heading">Danh mục sản phẩm</h1>
             <p className="sf-cats__lead">
-              Khám phá hệ thống danh mục mắt kính đang hiển thị tại ProjectSale.
-              Duyệt theo cấu trúc phân cấp hoặc tìm kiếm trực tiếp theo tên danh
-              mục.
+              Khám phá bộ sưu tập gọng kính, kính râm và phụ kiện được phân
+              nhóm rõ ràng theo dáng kính và nhu cầu sử dụng hằng ngày.
             </p>
           </div>
           <div className="sf-cats__count" aria-label="Tổng số danh mục">
             <strong>{pageData.totalElements.toLocaleString("vi-VN")}</strong>
-            <span>Danh mục hiển thị</span>
+            <span>danh mục</span>
           </div>
         </header>
 
@@ -114,70 +130,6 @@ export function StorefrontCategoryDirectory({
           </div>
         ) : null}
 
-        {showHierarchy ? (
-          <section
-            className="sf-cats__tree"
-            aria-labelledby="storefront-categories-tree-heading"
-          >
-            <div className="sf-cats__section-head">
-              <p className="sf-cats__eyebrow">TAXONOMY / CÂY PHÂN CẤP</p>
-              <h2 id="storefront-categories-tree-heading">
-                Khám phá theo nhóm danh mục
-              </h2>
-            </div>
-            <div className="sf-cats__tree-grid">
-              {tree.map((root) => (
-                <article key={root.id} className="sf-cat-branch">
-                  <div className="sf-cat-branch__head">
-                    <h3>
-                      <Link
-                        to={`/categories/${encodeURIComponent(root.slug)}`}
-                      >
-                        {root.name}
-                      </Link>
-                    </h3>
-                    <span>{root.children.length} nhóm con</span>
-                  </div>
-                  {root.children.length > 0 ? (
-                    <ul className="sf-cat-branch__list">
-                      {root.children.map((child) => (
-                        <li key={child.id}>
-                          <Link
-                            to={`/categories/${encodeURIComponent(child.slug)}`}
-                          >
-                            {child.name}
-                          </Link>
-                          {child.children.length > 0 ? (
-                            <ul className="sf-cat-branch__sublist">
-                              {child.children.map((grandChild) => (
-                                <li key={grandChild.id}>
-                                  <Link
-                                    to={`/categories/${encodeURIComponent(grandChild.slug)}`}
-                                  >
-                                    {grandChild.name}
-                                  </Link>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="sf-cat-branch__leaf">
-                      <Link
-                        to={`/categories/${encodeURIComponent(root.slug)}`}
-                      >
-                        Xem chi tiết danh mục →
-                      </Link>
-                    </p>
-                  )}
-                </article>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
         {loadError ? (
           <div className="sf-cats__state" role="alert">
             <h2>Tạm thời chưa thể tải danh sách danh mục</h2>
@@ -189,6 +141,73 @@ export function StorefrontCategoryDirectory({
             >
               Thử lại
             </button>
+          </div>
+        ) : showGroupedShowcase ? (
+          <div
+            className="sf-cats__showcase"
+            data-testid="category-grouped-showcase"
+          >
+            {tree.map((root) => {
+              const rootCount = resolveCount(root.slug, root.product_count);
+              const descendants = collectDescendants(root.children);
+              return (
+                <article
+                  key={root.id}
+                  className="sf-cat-group"
+                  data-testid="category-group"
+                >
+                  <div className="sf-cat-group__head">
+                    <CategoryThumbnail
+                      name={root.name}
+                      imageUrl={root.image_url}
+                      variant="card"
+                    />
+                    <div className="sf-cat-group__info">
+                      <div className="sf-cat-group__title-row">
+                        <h2>
+                          <Link
+                            to={`/categories/${encodeURIComponent(root.slug)}`}
+                          >
+                            {root.name}
+                          </Link>
+                        </h2>
+                        <span className="sf-cat-group__count">
+                          {rootCount.toLocaleString("vi-VN")} sản phẩm
+                        </span>
+                      </div>
+                      {root.meta_description ? (
+                        <p className="sf-cat-group__desc">
+                          {root.meta_description}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {descendants.length > 0 ? (
+                    <div className="sf-cat-group__pills">
+                      {descendants.map((node) => (
+                        <Link
+                          key={node.id}
+                          className="sf-cat-pill"
+                          to={`/categories/${encodeURIComponent(node.slug)}`}
+                        >
+                          {node.name}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="sf-cat-group__pills">
+                      <Link
+                        className="sf-cat-pill"
+                        to={`/categories/${encodeURIComponent(root.slug)}`}
+                      >
+                        Khám phá {root.name}
+                      </Link>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         ) : pageData.content.length === 0 ? (
           <div className="sf-cats__state">
@@ -210,46 +229,50 @@ export function StorefrontCategoryDirectory({
           </div>
         ) : (
           <>
-            <div className="sf-cats__grid">
-              {pageData.content.map((category) => (
-                <article key={category.id} className="sf-cat-card">
-                  <div className="sf-cat-card__head">
-                    <CategoryThumbnail
-                      name={category.name}
-                      imageUrl={category.image_url}
-                      variant="card"
-                    />
-                    <span className="sf-cat-card__meta">
-                      Cấp {category.depth} ·{" "}
-                      {category.product_count.toLocaleString("vi-VN")} sản phẩm
-                    </span>
-                  </div>
+            <div className="sf-cats__grid" data-testid="category-flat-grid">
+              {pageData.content.map((category) => {
+                const count = resolveCount(
+                  category.slug,
+                  category.product_count,
+                );
+                return (
+                  <article key={category.id} className="sf-cat-card">
+                    <div className="sf-cat-card__head">
+                      <CategoryThumbnail
+                        name={category.name}
+                        imageUrl={category.image_url}
+                        variant="card"
+                      />
+                      <span className="sf-cat-card__count">
+                        {count.toLocaleString("vi-VN")} sản phẩm
+                      </span>
+                    </div>
 
-                  <div className="sf-cat-card__body">
-                    <h2>
+                    <div className="sf-cat-card__body">
+                      <h2>
+                        <Link
+                          to={`/categories/${encodeURIComponent(category.slug)}`}
+                        >
+                          {category.name}
+                        </Link>
+                      </h2>
+                      <p>
+                        {category.meta_description ||
+                          `Khám phá danh mục ${category.name} chính hãng tại ProjectSale.`}
+                      </p>
+                    </div>
+
+                    <div className="sf-cat-card__foot">
                       <Link
+                        className="sf-cat-card__link"
                         to={`/categories/${encodeURIComponent(category.slug)}`}
                       >
-                        {category.name}
+                        Xem danh mục →
                       </Link>
-                    </h2>
-                    <p>
-                      {category.meta_description ||
-                        `Khám phá danh mục ${category.name} chính hãng tại ProjectSale.`}
-                    </p>
-                  </div>
-
-                  <div className="sf-cat-card__foot">
-                    <span className="sf-cat-card__slug">/{category.slug}</span>
-                    <Link
-                      className="sf-cat-card__link"
-                      to={`/categories/${encodeURIComponent(category.slug)}`}
-                    >
-                      Xem danh mục →
-                    </Link>
-                  </div>
-                </article>
-              ))}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             {pageData.totalPages > 1 ? (
