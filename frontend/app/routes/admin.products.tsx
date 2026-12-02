@@ -1,6 +1,6 @@
 import { data, redirect } from "react-router";
 import type { Route } from "./+types/admin.products";
-import { emptyPage, isApiError, type Page } from "~/core/api";
+import { createAbortError, emptyPage, isAbortError, isApiError, type Page } from "~/core/api";
 import * as brandApi from "~/features/admin-brands/api/brand.api";
 import type { BrandItem } from "~/features/admin-brands/api/brand.types";
 import * as categoryApi from "~/features/admin-categories/api/category.api";
@@ -87,6 +87,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     brands = resolvedBrands;
     editingProduct = resolvedEdit;
   } catch (error) {
+    if (isAbortError(error, request.signal)) {
+      throw createAbortError(error);
+    }
     if (isApiError(error) && error.status === 401) {
       const setCookie = await auth.commit();
       throw redirect(

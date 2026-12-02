@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useLocation, useNavigation } from "react-router";
 
 const NAV_ITEMS = [
   { to: "/admin", label: "Tổng quan", icon: "⌁", end: true },
@@ -28,6 +28,13 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const sidebarRef = useRef<HTMLElement>(null);
   const onCloseMobileRef = useRef(onCloseMobile);
+  const location = useLocation();
+  const navigation = useNavigation();
+  const pendingPathname = navigation.location?.pathname;
+  const isNavigatingAway =
+    navigation.state !== "idle" &&
+    pendingPathname !== undefined &&
+    pendingPathname !== location.pathname;
   const collapseLabel = collapsed ? "Mở rộng menu" : "Thu gọn menu";
 
   useEffect(() => {
@@ -100,11 +107,15 @@ export function AdminSidebar({
               title={collapsed ? item.label : undefined}
               onClick={onCloseMobile}
               className={({ isActive, isPending }) => {
-                const classes = [
-                  isActive ? "is-active" : "",
-                  isPending ? "is-pending" : "",
-                ].filter(Boolean);
-                return classes.length > 0 ? classes.join(" ") : undefined;
+                if (isPending) {
+                  return pendingPathname === location.pathname
+                    ? "is-active"
+                    : "is-pending";
+                }
+                if (isActive && !isNavigatingAway) {
+                  return "is-active";
+                }
+                return undefined;
               }}
             >
               <span className="admin-sidebar__icon" aria-hidden="true">

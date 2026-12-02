@@ -7,11 +7,13 @@ import {
   Scripts,
   ScrollRestoration,
   isRouteErrorResponse,
+  type ShouldRevalidateFunctionArgs,
   useLocation,
 } from "react-router";
 
 import type { Route } from "./+types/root";
 import { Toaster } from "~/components/store/Toaster";
+import { shouldRevalidateAdminNavigation } from "~/features/admin-shell/lib/admin-navigation";
 import * as categoryApi from "~/features/admin-categories/api/category.api";
 import type { CategoryTreeNode } from "~/features/admin-categories/api/category.types";
 import * as cartApi from "~/features/cart/api/cart.api";
@@ -42,6 +44,10 @@ function createNavSignal(requestSignal: AbortSignal): AbortSignal {
   return typeof AbortSignal.any === "function"
     ? AbortSignal.any([requestSignal, timeoutSignal])
     : timeoutSignal;
+}
+
+export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
+  return shouldRevalidateAdminNavigation(args);
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {

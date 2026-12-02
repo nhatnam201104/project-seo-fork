@@ -31,6 +31,7 @@ type FormValues = Record<string, string> & {
 interface AdminResourceWorkspaceProps {
   readonly definition: AdminResourceDefinition;
   readonly service: AdminResourceService;
+  readonly initialRecords?: ReadonlyArray<AdminResourceRecord>;
 }
 
 function getStatus(
@@ -49,14 +50,17 @@ function getStatus(
 export function AdminResourceWorkspace({
   definition,
   service,
+  initialRecords,
 }: AdminResourceWorkspaceProps) {
+  const initialSnapshot = initialRecords ?? service.snapshot?.();
+  const [syncedService, setSyncedService] = useState(service);
   const [records, setRecords] = useState<ReadonlyArray<AdminResourceRecord>>(
-    [],
+    () => initialSnapshot ?? [],
   );
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => initialSnapshot === undefined);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AdminResourceRecord | null>(null);
   const [creating, setCreating] = useState(false);
@@ -65,21 +69,42 @@ export function AdminResourceWorkspace({
   const { register, handleSubmit, reset, watch } = useForm<FormValues>();
   const generatedSlug = toSlug(watch("title") ?? "");
 
-  const loadRecords = useCallback(async () => {
-    setLoading(true);
+  if (service !== syncedService) {
+    setSyncedService(service);
+    const nextSnapshot = initialRecords ?? service.snapshot?.();
     setError(null);
-    try {
-      setRecords(await service.list());
-    } catch {
-      setError("Không thể tải dữ liệu minh họa. Hãy thử lại.");
-    } finally {
+    if (nextSnapshot !== undefined) {
+      setRecords(nextSnapshot);
       setLoading(false);
+    } else {
+      setRecords([]);
+      setLoading(true);
     }
-  }, [service]);
+  }
+
+  const loadRecords = useCallback(
+    async (options?: { readonly silent?: boolean }) => {
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        setRecords(await service.list());
+      } catch {
+        setError("Không thể tải dữ liệu minh họa. Hãy thử lại.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [service],
+  );
 
   useEffect(() => {
+    if (initialRecords !== undefined || service.snapshot !== undefined) {
+      return;
+    }
     void loadRecords();
-  }, [loadRecords]);
+  }, [initialRecords, loadRecords, service]);
 
   useEffect(() => {
     const record = selected;
@@ -126,17 +151,11 @@ export function AdminResourceWorkspace({
   }, [query, records, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
   const visibleRecords = filtered.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE,
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
   );
-
-  useEffect(() => {
-    setPage(1);
-  }, [query, statusFilter]);
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
 
   const closeDrawer = useCallback(() => {
     setSelected(null);
@@ -180,7 +199,7 @@ export function AdminResourceWorkspace({
     try {
       if (creating) await service.create(input);
       else if (selected) await service.update(selected.id, input);
-      await loadRecords();
+      await loadRecords({ silent: true });
       closeDrawer();
     } catch {
       setFormError("Không thể lưu thay đổi minh họa. Hãy thử lại.");
@@ -228,7 +247,10 @@ export function AdminResourceWorkspace({
           <span className="adm-visually-hidden">Tìm kiếm</span>
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(1);
+            }}
             placeholder={definition.searchPlaceholder}
           />
         </label>
@@ -236,7 +258,10 @@ export function AdminResourceWorkspace({
           <span>Trạng thái</span>
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setPage(1);
+            }}
           >
             <option value="ALL">Tất cả</option>
             {definition.statuses.map((status) => (
@@ -279,6 +304,7 @@ export function AdminResourceWorkspace({
             onClick={() => {
               setQuery("");
               setStatusFilter("ALL");
+              setPage(1);
             }}
           >
             Xóa bộ lọc
@@ -346,18 +372,18 @@ export function AdminResourceWorkspace({
           <div>
             <button
               type="button"
-              disabled={page === 1}
-              onClick={() => setPage((value) => value - 1)}
+              disabled={currentPage === 1}
+              onClick={() => setPage((value) => Math.max(1, Math.min(value, totalPages) - 1))}
             >
               ← Trước
             </button>
             <span>
-              {page} / {totalPages}
+              {currentPage} / {totalPages}
             </span>
             <button
               type="button"
-              disabled={page === totalPages}
-              onClick={() => setPage((value) => value + 1)}
+              disabled={currentPage === totalPages}
+              onClick={() => setPage((value) => Math.min(totalPages, Math.min(value, totalPages) + 1))}
             >
               Sau →
             </button>

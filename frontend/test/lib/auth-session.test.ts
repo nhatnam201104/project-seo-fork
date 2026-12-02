@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 let server: Server;
 let auth: typeof import("~/lib/auth.server");
+let http: typeof import("~/lib/http.server");
 let sessions: typeof import("~/lib/session.server");
 let account: typeof import("~/routes/account");
 let logout: typeof import("~/routes/logout");
@@ -40,12 +41,13 @@ beforeAll(async () => {
   vi.stubEnv("API_BASE_URL", `http://127.0.0.1:${address.port}/api/v1`);
   vi.stubEnv("SESSION_SECRET", "test-session-secret-at-least-32-characters");
   auth = await import("~/lib/auth.server");
+  http = await import("~/lib/http.server");
   sessions = await import("~/lib/session.server");
   account = await import("~/routes/account");
   logout = await import("~/routes/logout");
 });
 afterAll(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); vi.unstubAllEnvs(); });
-beforeEach(() => { mode = "rotate"; activeUser = user; calls.length = 0; });
+beforeEach(() => { http.clearRefreshSingleFlightCache(); mode = "rotate"; activeUser = user; calls.length = 0; });
 
 async function sessionRequest(path = "/account", targetUser: typeof user | typeof adminUser = user) {
   const response = await auth.createUserSession({ accessToken: "old-access", refreshToken: "old-refresh", user: targetUser, deviceId: targetUser.id, redirectTo: path });

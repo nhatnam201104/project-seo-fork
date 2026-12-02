@@ -4,6 +4,7 @@ import {
   isRouteErrorResponse,
   Link,
   Outlet,
+  type ShouldRevalidateFunctionArgs,
   useNavigation,
   useRevalidator,
   useRouteError,
@@ -15,9 +16,14 @@ import { MainLayout } from "~/components/layout/MainLayout";
 import { useAdminTheme } from "~/features/admin-dashboard/hooks/useAdminTheme";
 import { AdminSidebar } from "~/features/admin-shell/components/AdminSidebar";
 import { useAdminSidebar } from "~/features/admin-shell/hooks/useAdminSidebar";
+import { shouldRevalidateAdminNavigation } from "~/features/admin-shell/lib/admin-navigation";
 import { requireAdmin } from "~/lib/auth.server";
 import "~/components/layout/layout.css";
 import "~/features/admin-shell/styles/admin-shell.css";
+
+export function shouldRevalidate(args: ShouldRevalidateFunctionArgs): boolean {
+  return shouldRevalidateAdminNavigation(args);
+}
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const auth = await requireAdmin(request, context);

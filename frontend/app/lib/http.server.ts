@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import type { AppLoadContext } from "react-router";
 import {
   createApiClient,
   type AxiosInstance,
   type ForwardedClient,
+  type RefreshedTokens,
 } from "~/core/api";
 import { serverEnv } from "~/core/config/env.server";
 import * as authApi from "~/features/auth/api/auth.api";
@@ -12,6 +14,68 @@ import {
   destroySession,
   getSessionFromRequest,
 } from "./session.server";
+
+const REFRESH_GRACE_WINDOW_MS = 8_000;
+
+type RefreshFlightEntry =
+  | {
+      status: "in-flight";
+      promise: Promise<RefreshedTokens>;
+    }
+  | {
+      status: "completed";
+      tokens: RefreshedTokens;
+      expiresAt: number;
+    };
+
+const refreshFlightCache = new Map<string, RefreshFlightEntry>();
+
+function buildRefreshCacheKey(scope: {
+  baseURL: string;
+  userId?: string | null;
+  deviceId?: string | null;
+  refreshToken: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      `${scope.baseURL}\0${scope.userId ?? ""}\0${scope.deviceId ?? ""}\0${scope.refreshToken}`,
+    )
+    .digest("hex");
+}
+
+function pruneExpiredRefreshEntries(now: number): void {
+  for (const [entryKey, entry] of refreshFlightCache) {
+    if (entry.status === "completed" && entry.expiresAt <= now) {
+      refreshFlightCache.delete(entryKey);
+    }
+  }
+}
+
+export function invalidateRefreshSingleFlight(scope: {
+  refreshToken?: string | null;
+  userId?: string | null;
+  deviceId?: string | null;
+  baseURL?: string;
+}): void {
+  if (!scope.refreshToken) {
+    return;
+  }
+  const cacheKey = buildRefreshCacheKey({
+    baseURL: scope.baseURL ?? serverEnv.apiBaseUrl,
+    userId: scope.userId,
+    deviceId: scope.deviceId,
+    refreshToken: scope.refreshToken,
+  });
+  refreshFlightCache.delete(cacheKey);
+}
+
+export function clearRefreshSingleFlightCache(): void {
+  refreshFlightCache.clear();
+}
+
+export function getRefreshSingleFlightKeysForTest(): string[] {
+  return [...refreshFlightCache.keys()];
+}
 
 /**
  * Danh tính trình duyệt gửi kèm mọi lời gọi API của request SSR này. Không có bí
@@ -102,6 +166,8 @@ export async function createServerApi(
     refreshToken: session.get("refreshToken") ?? null,
   };
   const user = session.get("user") ?? null;
+  const deviceId = session.get("deviceId") ?? null;
+  const initialRefreshToken = tokens.refreshToken;
   const forwarded = forwardedClient(request, context);
   const refreshApi = createPublicServerApi(request, context);
 
@@ -118,13 +184,54 @@ export async function createServerApi(
     refresh: {
       getRefreshToken: () => tokens.refreshToken,
       performRefresh: async (refreshToken) => {
-        const res = await authApi.refresh(refreshApi, {
-          refresh_token: refreshToken,
+        const now = Date.now();
+        pruneExpiredRefreshEntries(now);
+        const cacheKey = buildRefreshCacheKey({
+          baseURL: serverEnv.apiBaseUrl,
+          userId: user?.id,
+          deviceId,
+          refreshToken,
         });
-        return {
-          accessToken: res.access_token,
-          refreshToken: res.refresh_token,
-        };
+        const existing = refreshFlightCache.get(cacheKey);
+        if (existing) {
+          if (existing.status === "in-flight") {
+            return existing.promise;
+          }
+          if (existing.expiresAt > now) {
+            return existing.tokens;
+          }
+          refreshFlightCache.delete(cacheKey);
+        }
+
+        const promise = authApi
+          .refresh(refreshApi, {
+            refresh_token: refreshToken,
+          })
+          .then((res) => {
+            const nextTokens: RefreshedTokens = {
+              accessToken: res.access_token,
+              refreshToken: res.refresh_token,
+            };
+            const current = refreshFlightCache.get(cacheKey);
+            if (current?.status === "in-flight" && current.promise === promise) {
+              refreshFlightCache.set(cacheKey, {
+                status: "completed",
+                tokens: nextTokens,
+                expiresAt: Date.now() + REFRESH_GRACE_WINDOW_MS,
+              });
+            }
+            return nextTokens;
+          })
+          .catch((error) => {
+            const current = refreshFlightCache.get(cacheKey);
+            if (current?.status === "in-flight" && current.promise === promise) {
+              refreshFlightCache.delete(cacheKey);
+            }
+            throw error;
+          });
+
+        refreshFlightCache.set(cacheKey, { status: "in-flight", promise });
+        return promise;
       },
       onTokensRefreshed: ({ accessToken, refreshToken }) => {
         tokens.accessToken = accessToken;
@@ -133,6 +240,18 @@ export async function createServerApi(
       },
       onRefreshFailed: () => {
         invalid = true;
+        invalidateRefreshSingleFlight({
+          refreshToken: initialRefreshToken,
+          userId: user?.id,
+          deviceId,
+        });
+        if (tokens.refreshToken && tokens.refreshToken !== initialRefreshToken) {
+          invalidateRefreshSingleFlight({
+            refreshToken: tokens.refreshToken,
+            userId: user?.id,
+            deviceId,
+          });
+        }
       },
     },
   });

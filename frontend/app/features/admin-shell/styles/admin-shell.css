@@ -22,6 +22,8 @@
   --adm-review: #4a3aa7;
   --adm-review-soft: #e7e2fa;
   --adm-shadow: 0 24px 70px rgba(41, 38, 28, 0.09);
+  --admin-header-height: 73px;
+  --admin-shell-gutter: 24px;
   min-height: 100svh;
   color: var(--adm-ink);
   color-scheme: light;
@@ -69,15 +71,16 @@
 .admin-shell-body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  width: min(100%, 1680px);
-  min-height: calc(100svh - 73px);
-  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  min-height: calc(100svh - var(--admin-header-height, 73px));
+  margin-inline: 0;
 }
 
 .admin-shell-content {
   position: relative;
   min-width: 0;
-  padding: clamp(24px, 3vw, 48px) clamp(16px, 3vw, 40px) 72px;
+  padding: clamp(24px, 2.5vw, 40px) var(--admin-shell-gutter, 24px) 72px;
 }
 
 .admin-shell-progress {
@@ -171,9 +174,9 @@
   z-index: 15;
   display: flex;
   width: 264px;
-  height: 100svh;
+  height: calc(100svh - var(--admin-header-height, 73px));
   flex-direction: column;
-  padding: 22px 14px;
+  padding: 18px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-right: 1px solid var(--adm-border);
@@ -190,7 +193,7 @@
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: 8px 10px 20px;
+  padding: 6px 10px 16px;
   border-bottom: 1px solid var(--adm-border);
 }
 
@@ -204,7 +207,7 @@
   flex: 1 0 auto;
   align-content: start;
   gap: 5px;
-  padding-block: 20px;
+  padding-block: 14px;
 }
 
 .admin-sidebar__nav a,
@@ -226,9 +229,9 @@
 }
 
 .admin-sidebar__nav a:hover,
+.admin-sidebar__foot button:hover { background: var(--adm-accent-soft); color: var(--adm-ink); }
 .admin-sidebar__nav a:focus-visible,
-.admin-sidebar__foot button:hover,
-.admin-sidebar__foot button:focus-visible { background: var(--adm-accent-soft); color: var(--adm-ink); }
+.admin-sidebar__foot button:focus-visible { outline: 2px solid var(--adm-accent); outline-offset: -2px; }
 .admin-sidebar__nav a.is-pending { background: var(--adm-accent-soft); color: var(--adm-ink); opacity: 0.85; }
 .admin-sidebar__nav a.is-active { background: var(--adm-ink); color: var(--adm-page); }
 .admin-preview[data-theme="dark"] .admin-sidebar__nav a.is-active { background: #f0f1ea; color: #181915; }
@@ -272,11 +275,13 @@
 }
 
 @media (max-width: 880px) {
+  .admin-preview { --admin-shell-gutter: 14px; }
   .admin-shell-body { grid-template-columns: 1fr; }
   .admin-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
     width: min(86vw, 310px);
+    height: 100svh;
     transform: translateX(-105%);
     box-shadow: var(--adm-shadow);
   }

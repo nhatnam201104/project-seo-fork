@@ -1,5 +1,5 @@
 import { redirect, type AppLoadContext } from "react-router";
-import { isApiError } from "~/core/api";
+import { createAbortError, isAbortError, isApiError } from "~/core/api";
 import * as authApi from "~/features/auth/api/auth.api";
 import { clearPendingVerification } from "~/features/auth/services/pending-verification.server";
 import { ROLE, type RoleCode } from "~/core/domain/enums";
@@ -13,6 +13,7 @@ import {
 import {
   createAuthedServerApi,
   createServerApi,
+  invalidateRefreshSingleFlight,
   type ServerApiContext,
 } from "./http.server";
 import { clearCartToken, readCartToken } from "./cart-cookie.server";
@@ -97,6 +98,11 @@ export async function logout(
   redirectTo = "/login",
 ): Promise<Response> {
   const session = await getSessionFromRequest(request);
+  invalidateRefreshSingleFlight({
+    refreshToken: session.get("refreshToken"),
+    userId: session.get("user")?.id,
+    deviceId: session.get("deviceId"),
+  });
   const headers = new Headers();
   headers.append("Set-Cookie", await destroySession(session));
   headers.append("Set-Cookie", await clearPendingVerification());
@@ -124,6 +130,9 @@ async function resolveRequiredUser(
   request: Request,
   context: AppLoadContext,
 ): Promise<AuthenticatedServerContext> {
+  if (request.signal?.aborted) {
+    throw createAbortError(request.signal.reason);
+  }
   const auth = await createServerApi(request, context);
   if (!auth.isAuthenticated || !auth.user) {
     const url = new URL(request.url);
@@ -134,6 +143,9 @@ async function resolveRequiredUser(
   try {
     auth.user = await authApi.getMe(auth.client, request.signal);
   } catch (error) {
+    if (isAbortError(error, request.signal)) {
+      throw createAbortError(error);
+    }
     const setCookie = await auth.commit();
     const headers = new Headers();
     if (setCookie) headers.append("Set-Cookie", setCookie);
@@ -161,6 +173,9 @@ export async function requireUser(
   request: Request,
   context: AppLoadContext,
 ): Promise<AuthenticatedServerContext> {
+  if (request.signal?.aborted) {
+    throw createAbortError(request.signal.reason);
+  }
   if (!context || typeof context !== "object") {
     return resolveRequiredUser(request, context);
   }
@@ -172,6 +187,12 @@ export async function requireUser(
   try {
     return await pending;
   } catch (error) {
+    if (isAbortError(error, request.signal)) {
+      if (requestUserCache.get(context) === pending) {
+        requestUserCache.delete(context);
+      }
+      throw createAbortError(error);
+    }
     if (error instanceof Response) {
       throw error.clone();
     }
