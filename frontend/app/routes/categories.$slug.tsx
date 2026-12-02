@@ -167,12 +167,13 @@ export default function CategoryDetailRoute({
   loaderData,
 }: Route.ComponentProps) {
   const cart = useOptionalCart();
+  const hydrateSavedItems = cart?.hydrateSavedItems;
 
   useEffect(() => {
-    if (cart && loaderData.savedItems !== null) {
-      cart.hydrateSavedItems(loaderData.savedItems);
+    if (hydrateSavedItems && loaderData.savedItems !== null) {
+      hydrateSavedItems(loaderData.savedItems);
     }
-  }, [cart, loaderData.savedItems]);
+  }, [hydrateSavedItems, loaderData.savedItems]);
 
   const savedProductIds = useMemo(
     () => new Set(loaderData.savedProductIds),
