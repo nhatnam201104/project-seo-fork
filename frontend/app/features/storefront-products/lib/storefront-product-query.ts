@@ -274,10 +274,16 @@ export function buildStorefrontProductsHref(
     page: number;
     size: number;
   }> = {},
+  options: { basePath?: string; omitCategory?: boolean } = {},
 ): string {
+  const basePath = options.basePath ?? "/products";
+  const omitCategory = options.omitCategory ?? false;
   const nextQ = overrides.q !== undefined ? overrides.q : query.q;
-  const nextCategory =
-    overrides.category !== undefined ? overrides.category : query.category;
+  const nextCategory = omitCategory
+    ? ""
+    : overrides.category !== undefined
+      ? overrides.category
+      : query.category;
   const nextBrands =
     overrides.brands !== undefined
       ? overrides.brands
@@ -326,7 +332,7 @@ export function buildStorefrontProductsHref(
   }
 
   const serialized = params.toString();
-  return serialized ? `/products?${serialized}` : "/products";
+  return serialized ? `${basePath}?${serialized}` : basePath;
 }
 
 function truncateDescription(text: string, max = 160): string {

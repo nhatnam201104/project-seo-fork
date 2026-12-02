@@ -20,11 +20,13 @@ export function CategoryThumbnail({
   const showImage = isValidCategoryImageUrl(trimmed) && failedUrl !== trimmed;
 
   return (
-    <div className={`sf-cat-thumb sf-cat-thumb--${variant}`}>
+    <span className={`sf-cat-thumb sf-cat-thumb--${variant}`}>
       {showImage ? (
         <img
           src={trimmed}
           alt={name}
+          width={variant === "hero" ? 960 : 128}
+          height={variant === "hero" ? 640 : 128}
           loading="lazy"
           onError={() => setFailedUrl(trimmed)}
         />
@@ -33,6 +35,6 @@ export function CategoryThumbnail({
           {categoryInitials(name)}
         </span>
       )}
-    </div>
+    </span>
   );
 }
