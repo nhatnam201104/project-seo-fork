@@ -14,6 +14,12 @@ interface PlpStickyToolbarProps {
   readonly onOpenDrawer: () => void;
   readonly onSearchChange: (q: string) => void;
   readonly onSortChange: (sort: StorefrontProductSort) => void;
+  readonly sortOptions?: ReadonlyArray<{
+    readonly value: StorefrontProductSort;
+    readonly label: string;
+  }>;
+  readonly searchPlaceholder?: string;
+  readonly searchAriaLabel?: string;
 }
 
 const SEARCH_DEBOUNCE_MS = 350;
@@ -27,6 +33,9 @@ export function PlpStickyToolbar({
   onOpenDrawer,
   onSearchChange,
   onSortChange,
+  sortOptions = STOREFRONT_PRODUCT_SORT_OPTIONS,
+  searchPlaceholder = "Tìm gọng kính, mã SKU, thương hiệu...",
+  searchAriaLabel = "Tìm kiếm sản phẩm",
 }: PlpStickyToolbarProps) {
   const [searchText, setSearchText] = useState(query.q);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,7 +105,7 @@ export function PlpStickyToolbar({
           <form
             className="plp-search"
             role="search"
-            aria-label="Tìm kiếm sản phẩm"
+            aria-label={searchAriaLabel}
             onSubmit={handleSubmit}
           >
             <svg
@@ -111,7 +120,7 @@ export function PlpStickyToolbar({
               <path d="m20 20-3.5-3.5" />
             </svg>
             <label className="sr-only" htmlFor="plp-search-input">
-              Tìm sản phẩm
+              {searchAriaLabel}
             </label>
             <input
               id="plp-search-input"
@@ -121,7 +130,7 @@ export function PlpStickyToolbar({
               maxLength={120}
               value={searchText}
               onChange={(event) => handleInput(event.target.value)}
-              placeholder="Tìm gọng kính, mã SKU, thương hiệu..."
+              placeholder={searchPlaceholder}
             />
           </form>
 
@@ -138,7 +147,7 @@ export function PlpStickyToolbar({
                 onSortChange(event.target.value as StorefrontProductSort)
               }
             >
-              {STOREFRONT_PRODUCT_SORT_OPTIONS.map((option) => (
+              {sortOptions.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
