@@ -1,6 +1,19 @@
 import type { MetaDescriptor } from "react-router";
-import type { CategoryDetail } from "~/features/admin-categories/api/category.types";
+import type {
+  CategoryDetail,
+  CategoryItem,
+} from "~/features/admin-categories/api/category.types";
 import { CATEGORY_IMAGE_URL_REGEX } from "~/features/admin-categories/validation/category.schema";
+import type {
+  CategoryFacet,
+  ProductListItem,
+} from "~/features/admin-products/api/product.types";
+import {
+  DEFAULT_STOREFRONT_PRODUCT_SORT,
+  parseStorefrontProductQuery,
+  type StorefrontProductQuery,
+  type StorefrontProductSort,
+} from "~/features/storefront-products/lib/storefront-product-query";
 
 export type StorefrontCategorySort = "name,asc" | "name,desc" | "createdAt,desc";
 
@@ -11,6 +24,17 @@ export const STOREFRONT_CATEGORY_SORT_OPTIONS: ReadonlyArray<{
   { value: "name,asc", label: "Tên A → Z" },
   { value: "name,desc", label: "Tên Z → A" },
   { value: "createdAt,desc", label: "Mới nhất" },
+];
+
+export const CATEGORY_PRODUCT_SORT_OPTIONS: ReadonlyArray<{
+  readonly value: StorefrontProductSort;
+  readonly label: string;
+}> = [
+  { value: "createdAt,desc", label: "Mới nhất" },
+  { value: "minPrice,asc", label: "Giá thấp → cao" },
+  { value: "minPrice,desc", label: "Giá cao → thấp" },
+  { value: "name,asc", label: "Tên A → Z" },
+  { value: "name,desc", label: "Tên Z → A" },
 ];
 
 const ALLOWED_STOREFRONT_SORTS = new Set<string>(
@@ -51,6 +75,65 @@ export function parseStorefrontCategoryQuery(url: URL): StorefrontCategoryQuery 
     apiPage: page - 1,
     size,
   };
+}
+
+export function parseCategoryDetailProductQuery(
+  url: URL,
+): StorefrontProductQuery {
+  const parsed = parseStorefrontProductQuery(url);
+  return {
+    ...parsed,
+    category: "",
+    sort:
+      parsed.sort === "ratingAvg,desc"
+        ? DEFAULT_STOREFRONT_PRODUCT_SORT
+        : parsed.sort,
+  };
+}
+
+export function buildCategoryCountMap(
+  categoryFacets: ReadonlyArray<CategoryFacet>,
+): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  for (const facet of categoryFacets) {
+    map.set(facet.id, facet.count);
+    map.set(facet.slug, facet.count);
+  }
+  return map;
+}
+
+export function resolveCategoryProductCount(
+  category: Pick<CategoryItem, "id" | "slug" | "product_count">,
+  countMap?: ReadonlyMap<string, number>,
+): number {
+  return (
+    countMap?.get(category.id) ??
+    countMap?.get(category.slug) ??
+    category.product_count
+  );
+}
+
+function extractParentPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const segments = path.split("/").filter(Boolean);
+  if (segments.length <= 1) return null;
+  return `/${segments.slice(0, -1).join("/")}/`;
+}
+
+export function resolveSiblingCategories(
+  category: Pick<
+    CategoryDetail,
+    "id" | "slug" | "path" | "parent_id" | "breadcrumb"
+  >,
+  categoryFacets: ReadonlyArray<CategoryFacet>,
+): CategoryFacet[] {
+  const parentPath = extractParentPath(category.path);
+  if (!parentPath) {
+    return [];
+  }
+  return categoryFacets.filter(
+    (facet) => extractParentPath(facet.path) === parentPath,
+  );
 }
 
 export function resolveRequestOrigin(request: Request): string {
@@ -154,17 +237,30 @@ function resolveAbsoluteImageUrl(
   return null;
 }
 
+function resolveAbsoluteProductImageUrl(
+  origin: string,
+  imageUrl: string | null | undefined,
+): string | null {
+  if (!imageUrl) return null;
+  const trimmed = imageUrl.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) return `${origin}${trimmed}`;
+  return null;
+}
+
 export function buildCategoryDetailMeta(params: {
   origin: string;
   category: CategoryDetail;
+  hasSubFilters?: boolean;
 }): MetaDescriptor[] {
-  const { origin, category } = params;
+  const { origin, category, hasSubFilters = false } = params;
   const title =
     category.meta_title?.trim() ||
     `${category.name} — Danh mục sản phẩm — ProjectSale`;
   const description =
     category.meta_description?.trim() ||
-    `Khám phá danh mục ${category.name} tại ProjectSale với phân nhóm rõ ràng và danh mục con đang hoạt động.`;
+    `Khám phá danh mục ${category.name} tại ProjectSale với phân nhóm rõ ràng và bộ sưu tập gọng kính đang hoạt động.`;
   const canonical = `${origin}/categories/${encodeURIComponent(category.slug)}`;
   const ogImage = resolveAbsoluteImageUrl(origin, category.image_url);
 
@@ -182,5 +278,63 @@ export function buildCategoryDetailMeta(params: {
     descriptors.push({ property: "og:image", content: ogImage });
   }
 
+  if (hasSubFilters) {
+    descriptors.push({ name: "robots", content: "noindex, follow" });
+  }
+
   return descriptors;
+}
+
+export function buildCategoryDetailJsonLd(params: {
+  origin: string;
+  category: CategoryDetail;
+  products: readonly ProductListItem[];
+}): readonly Record<string, unknown>[] {
+  const { origin, category, products } = params;
+  const crumbs =
+    category.breadcrumb.length > 0
+      ? category.breadcrumb
+      : [{ id: category.id, name: category.name, slug: category.slug }];
+
+  const breadcrumbList = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Trang chủ",
+        item: `${origin}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Danh mục",
+        item: `${origin}/categories`,
+      },
+      ...crumbs.map((crumb, index) => ({
+        "@type": "ListItem",
+        position: index + 3,
+        name: crumb.name,
+        item: `${origin}/categories/${encodeURIComponent(crumb.slug)}`,
+      })),
+    ],
+  };
+
+  const itemList = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement: products.map((product, index) => {
+      const image = resolveAbsoluteProductImageUrl(origin, product.thumbnail_url);
+      return {
+        "@type": "ListItem",
+        position: index + 1,
+        url: `${origin}/products/${encodeURIComponent(product.slug)}`,
+        name: product.name,
+        ...(image ? { image } : {}),
+      };
+    }),
+  };
+
+  return [breadcrumbList, itemList];
 }

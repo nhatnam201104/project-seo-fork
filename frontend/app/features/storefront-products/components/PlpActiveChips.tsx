@@ -13,6 +13,8 @@ interface PlpActiveChipsProps {
   readonly query: StorefrontProductQuery;
   readonly facets: ProductFacets;
   readonly categoryName?: string | null;
+  readonly basePath?: string;
+  readonly hideCategoryChip?: boolean;
 }
 
 type ActiveChip = {
@@ -39,18 +41,21 @@ export function PlpActiveChips({
   query,
   facets,
   categoryName = null,
+  basePath = "/products",
+  hideCategoryChip = false,
 }: PlpActiveChipsProps) {
   const chips: ActiveChip[] = [];
+  const hrefOptions = { basePath, omitCategory: hideCategoryChip };
 
   if (query.q) {
     chips.push({
       key: `q:${query.q}`,
       label: `Từ khóa: "${query.q}"`,
-      removeHref: buildStorefrontProductsHref(query, { q: "", page: 1 }),
+      removeHref: buildStorefrontProductsHref(query, { q: "", page: 1 }, hrefOptions),
     });
   }
 
-  if (query.category) {
+  if (query.category && !hideCategoryChip) {
     const resolvedCategory =
       categoryName ||
       facets.categories.find((c) => c.slug === query.category)?.name ||
@@ -58,7 +63,11 @@ export function PlpActiveChips({
     chips.push({
       key: `category:${query.category}`,
       label: `Danh mục: ${resolvedCategory}`,
-      removeHref: buildStorefrontProductsHref(query, { category: "", page: 1 }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        { category: "", page: 1 },
+        hrefOptions,
+      ),
     });
   }
 
@@ -66,10 +75,14 @@ export function PlpActiveChips({
     chips.push({
       key: `color:${color}`,
       label: `Màu sắc: ${color}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        colors: query.colors.filter((item) => item !== color),
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          colors: query.colors.filter((item) => item !== color),
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -77,10 +90,14 @@ export function PlpActiveChips({
     chips.push({
       key: `material:${material}`,
       label: `Chất liệu: ${material}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        materials: query.materials.filter((item) => item !== material),
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          materials: query.materials.filter((item) => item !== material),
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -88,10 +105,14 @@ export function PlpActiveChips({
     chips.push({
       key: `faceTag:${faceTag}`,
       label: `Dáng mặt: ${faceTag}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        faceTags: query.faceTags.filter((item) => item !== faceTag),
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          faceTags: query.faceTags.filter((item) => item !== faceTag),
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -102,10 +123,14 @@ export function PlpActiveChips({
     chips.push({
       key: `brand:${brandSlug}`,
       label: `Thương hiệu: ${brandName}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        brands: query.brands.filter((item) => item !== brandSlug),
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          brands: query.brands.filter((item) => item !== brandSlug),
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -113,10 +138,14 @@ export function PlpActiveChips({
     chips.push({
       key: `gender:${gender}`,
       label: `Giới tính: ${genderLabel(gender)}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        genders: query.genders.filter((item) => item !== gender),
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          genders: query.genders.filter((item) => item !== gender),
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -124,10 +153,14 @@ export function PlpActiveChips({
     chips.push({
       key: `minPrice:${query.minPrice}`,
       label: `Từ: ${formatVnd(query.minPrice)}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        minPrice: null,
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          minPrice: null,
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -135,10 +168,14 @@ export function PlpActiveChips({
     chips.push({
       key: `maxPrice:${query.maxPrice}`,
       label: `Đến: ${formatVnd(query.maxPrice)}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        maxPrice: null,
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          maxPrice: null,
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -146,10 +183,14 @@ export function PlpActiveChips({
     chips.push({
       key: `inStock:${String(query.inStock)}`,
       label: query.inStock ? "Tình trạng: Còn hàng" : "Tình trạng: Tạm hết hàng",
-      removeHref: buildStorefrontProductsHref(query, {
-        inStock: null,
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          inStock: null,
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -157,10 +198,14 @@ export function PlpActiveChips({
     chips.push({
       key: `sort:${query.sort}`,
       label: `Sắp xếp: ${sortLabel(query.sort)}`,
-      removeHref: buildStorefrontProductsHref(query, {
-        sort: DEFAULT_STOREFRONT_PRODUCT_SORT,
-        page: 1,
-      }),
+      removeHref: buildStorefrontProductsHref(
+        query,
+        {
+          sort: DEFAULT_STOREFRONT_PRODUCT_SORT,
+          page: 1,
+        },
+        hrefOptions,
+      ),
     });
   }
 
@@ -185,7 +230,7 @@ export function PlpActiveChips({
             </span>
           </Link>
         ))}
-        <Link className="plp-chips__clear" to="/products" preventScrollReset>
+        <Link className="plp-chips__clear" to={basePath} preventScrollReset>
           Xóa tất cả
         </Link>
       </div>

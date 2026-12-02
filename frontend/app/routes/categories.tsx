@@ -5,6 +5,11 @@ import type {
   CategoryItem,
   CategoryTreeNode,
 } from "~/features/admin-categories/api/category.types";
+import * as productApi from "~/features/admin-products/api/product.api";
+import {
+  EMPTY_PRODUCT_FACETS,
+  type ProductFacets,
+} from "~/features/admin-products/api/product.types";
 import { StorefrontCategoryDirectory } from "~/features/storefront-categories/components/StorefrontCategoryDirectory";
 import {
   buildCategoryListMeta,
@@ -31,6 +36,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
   let pageData: Page<CategoryItem> = emptyPage(query.size);
   let tree: CategoryTreeNode[] = [];
+  let facets: ProductFacets = EMPTY_PRODUCT_FACETS;
   let loadError: string | null = null;
 
   const listPromise = categoryApi.listCategories(
@@ -46,10 +52,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const treePromise = shouldLoadTree
     ? categoryApi.getCategoryTree(api, request.signal).catch(() => [])
     : Promise.resolve<CategoryTreeNode[]>([]);
+  const facetsPromise = productApi
+    .getProductFacets(api, request.signal)
+    .catch(() => EMPTY_PRODUCT_FACETS);
 
-  const [listResult, treeResult] = await Promise.allSettled([
+  const [listResult, treeResult, facetsResult] = await Promise.allSettled([
     listPromise,
     treePromise,
+    facetsPromise,
   ]);
 
   if (listResult.status === "fulfilled") {
@@ -63,7 +73,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     tree = treeResult.value;
   }
 
-  return { pageData, tree, query, origin, loadError };
+  if (facetsResult.status === "fulfilled") {
+    facets = facetsResult.value;
+  }
+
+  return { pageData, tree, facets, query, origin, loadError };
 }
 
 export default function CategoriesRoute({ loaderData }: Route.ComponentProps) {
@@ -71,6 +85,7 @@ export default function CategoriesRoute({ loaderData }: Route.ComponentProps) {
     <StorefrontCategoryDirectory
       pageData={loaderData.pageData}
       tree={loaderData.tree}
+      facets={loaderData.facets}
       query={loaderData.query}
       loadError={loaderData.loadError}
     />
