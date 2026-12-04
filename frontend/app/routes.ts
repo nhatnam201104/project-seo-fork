@@ -26,6 +26,7 @@ export default [
     route("categories/:slug", "routes/categories.$slug.tsx"),
     route("products", "routes/products.tsx"),
     route("products/:slug", "routes/products.$slug.tsx"),
+    route("compare", "routes/compare.tsx"),
     route("cart", "routes/cart.tsx"),
   ]),
 

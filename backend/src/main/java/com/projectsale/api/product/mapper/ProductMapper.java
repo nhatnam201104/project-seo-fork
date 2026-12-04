@@ -101,6 +101,73 @@ public class ProductMapper {
         category.getSlug());
   }
 
+  public ProductResponse.CompareItem toCompareItem(
+      Product product,
+      List<ProductVariant> variants,
+      List<String> faceTags,
+      String resolvedThumbnailUrl) {
+    Brand brand = product.getBrand();
+    Category category = product.getCategory();
+    List<ProductVariant> safeVariants = variants == null ? List.of() : variants;
+
+    int totalVariantCount = safeVariants.size();
+    int inStockVariantCount = 0;
+    long minPrice = Long.MAX_VALUE;
+    long maxPrice = Long.MIN_VALUE;
+
+    for (ProductVariant variant : safeVariants) {
+      if (variant.getStockQty() > 0) {
+        inStockVariantCount++;
+      }
+      long price = toPriceLong(variant.getPrice());
+      if (price < minPrice) {
+        minPrice = price;
+      }
+      if (price > maxPrice) {
+        maxPrice = price;
+      }
+    }
+
+    if (safeVariants.isEmpty()) {
+      long fallbackPrice = toPriceLong(product.getMinPrice());
+      minPrice = fallbackPrice;
+      maxPrice = fallbackPrice;
+    }
+
+    List<String> safeFaceTags = faceTags == null
+        ? List.of()
+        : faceTags.stream()
+            .filter(tag -> tag != null && !tag.isBlank())
+            .map(String::trim)
+            .distinct()
+            .toList();
+
+    String thumbnail = resolvedThumbnailUrl != null && !resolvedThumbnailUrl.isBlank()
+        ? resolvedThumbnailUrl.trim()
+        : product.getThumbnailUrl();
+
+    return new ProductResponse.CompareItem(
+        product.getPublicId(),
+        product.getSlug(),
+        product.getName(),
+        thumbnail,
+        minPrice,
+        maxPrice,
+        product.getGender(),
+        product.isHasLens(),
+        product.getWarrantyMonths() == null ? 0 : product.getWarrantyMonths(),
+        product.getRatingAvg() == null ? ZERO_RATING : product.getRatingAvg(),
+        product.getReviewCount(),
+        inStockVariantCount > 0,
+        inStockVariantCount,
+        totalVariantCount,
+        safeFaceTags,
+        new ProductResponse.BrandSummary(brand.getPublicId(), brand.getName(), brand.getSlug()),
+        new ProductResponse.CategorySummary(
+            category.getPublicId(), category.getName(), category.getSlug()),
+        extractOptions(safeVariants));
+  }
+
   public ProductResponse.Detail toDetail(
       Product product,
       List<ProductResponse.CategoryCrumb> breadcrumb,

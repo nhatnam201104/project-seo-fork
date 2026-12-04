@@ -65,6 +65,9 @@ public class ProductService {
   private static final int MAX_REVIEW_PAGE_SIZE = 50;
   private static final int MIN_RELATED_LIMIT = 1;
   private static final int MAX_RELATED_LIMIT = 12;
+  private static final int MIN_COMPARE_SLUGS = 2;
+  private static final int MAX_COMPARE_SLUGS = 4;
+  private static final int MAX_SLUG_LENGTH = 220;
   private static final int MAX_MULTI_FILTER_VALUES = 10;
   private static final int MAX_COLOR_OR_MATERIAL_LENGTH = 60;
   private static final int MAX_FACE_TAG_LENGTH = 32;
@@ -489,6 +492,125 @@ public class ProductService {
         Collections.unmodifiableMap(starCounts),
         reviewItems);
     return new ReviewsPageResult(payload, Pagination.from(reviewPage));
+  }
+
+  @Transactional(readOnly = true)
+  public ProductResponse.ComparePayload compareBySlugs(List<String> rawSlugs) {
+    List<String> slugs = normalizeCompareSlugs(rawSlugs);
+    List<Product> fetched = productRepository.findAllBySlugInAndDeletedAtIsNull(slugs);
+    Map<String, Product> bySlug = new HashMap<>(fetched.size());
+    for (Product product : fetched) {
+      if (product.getSlug() != null) {
+        bySlug.put(product.getSlug().trim().toLowerCase(Locale.ROOT), product);
+      }
+    }
+
+    List<Product> matched = new ArrayList<>(slugs.size());
+    Set<Long> ancestorIdSet = new LinkedHashSet<>();
+    for (String slug : slugs) {
+      Product product = bySlug.get(slug);
+      if (product == null || !product.visible()) {
+        throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
+      }
+      Brand brand = product.getBrand();
+      Category category = product.getCategory();
+      if (brand == null || !brand.visible() || category == null || !category.visible()) {
+        throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
+      }
+      ancestorIdSet.addAll(category.ancestorInternalIds());
+      matched.add(product);
+    }
+
+    Map<Long, Category> ancestorsById = ancestorIdSet.isEmpty()
+        ? Map.of()
+        : loadAncestorsMap(List.copyOf(ancestorIdSet));
+    for (Product product : matched) {
+      Category category = product.getCategory();
+      if (!isCategoryVisibleWithAncestors(
+          category, category.ancestorInternalIds(), ancestorsById)) {
+        throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
+      }
+    }
+
+    List<Long> productIds = matched.stream().map(Product::getId).toList();
+
+    Map<Long, List<ProductVariant>> variantsByProductId = new HashMap<>();
+    for (ProductVariant variant :
+        productVariantRepository.findAllByProductIdInAndDeletedAtIsNullOrderByProductIdAscIdAsc(
+            productIds)) {
+      variantsByProductId
+          .computeIfAbsent(variant.getProduct().getId(), key -> new ArrayList<>())
+          .add(variant);
+    }
+
+    Map<Long, List<String>> faceTagsByProductId = new HashMap<>();
+    List<ProductRepository.ProductFaceTagRow> faceTagRows =
+        productRepository.findFaceTagsByProductIds(productIds);
+    if (faceTagRows != null) {
+      for (ProductRepository.ProductFaceTagRow row : faceTagRows) {
+        if (row.getFaceTag() != null && !row.getFaceTag().isBlank()) {
+          faceTagsByProductId
+              .computeIfAbsent(row.getProductId(), key -> new ArrayList<>())
+              .add(row.getFaceTag().trim());
+        }
+      }
+    }
+
+    List<Long> missingThumbIds = matched.stream()
+        .filter(product -> product.getThumbnailUrl() == null || product.getThumbnailUrl().isBlank())
+        .map(Product::getId)
+        .toList();
+    Map<Long, String> fallbackThumbnailByProductId = new HashMap<>();
+    if (!missingThumbIds.isEmpty()) {
+      for (ProductImage image :
+          productImageRepository.findAllByProductIdInOrderByProductIdAscSortOrderAscIdAsc(
+              missingThumbIds)) {
+        if (image.getUrl() != null && !image.getUrl().isBlank()) {
+          fallbackThumbnailByProductId.putIfAbsent(
+              image.getProduct().getId(), image.getUrl().trim());
+        }
+      }
+    }
+
+    List<ProductResponse.CompareItem> items = new ArrayList<>(matched.size());
+    for (Product product : matched) {
+      String resolvedThumbnail =
+          product.getThumbnailUrl() != null && !product.getThumbnailUrl().isBlank()
+              ? product.getThumbnailUrl().trim()
+              : fallbackThumbnailByProductId.get(product.getId());
+      items.add(productMapper.toCompareItem(
+          product,
+          variantsByProductId.getOrDefault(product.getId(), List.of()),
+          faceTagsByProductId.getOrDefault(product.getId(), List.of()),
+          resolvedThumbnail));
+    }
+
+    return ProductComparisonBuilder.build(items);
+  }
+
+  private static List<String> normalizeCompareSlugs(List<String> rawSlugs) {
+    if (rawSlugs == null || rawSlugs.isEmpty()) {
+      throw AppException.validation("Cần chọn từ 2 đến 4 sản phẩm khác nhau để so sánh");
+    }
+    Set<String> uniqueSlugs = new LinkedHashSet<>();
+    for (String raw : rawSlugs) {
+      if (raw == null) {
+        continue;
+      }
+      for (String token : raw.split(",")) {
+        String normalized = token.trim().toLowerCase(Locale.ROOT);
+        if (!normalized.isEmpty()) {
+          if (normalized.length() > MAX_SLUG_LENGTH) {
+            throw AppException.validation("Đường dẫn sản phẩm so sánh không hợp lệ");
+          }
+          uniqueSlugs.add(normalized);
+        }
+      }
+    }
+    if (uniqueSlugs.size() < MIN_COMPARE_SLUGS || uniqueSlugs.size() > MAX_COMPARE_SLUGS) {
+      throw AppException.validation("Cần chọn từ 2 đến 4 sản phẩm khác nhau để so sánh");
+    }
+    return List.copyOf(uniqueSlugs);
   }
 
   @Transactional(readOnly = true)

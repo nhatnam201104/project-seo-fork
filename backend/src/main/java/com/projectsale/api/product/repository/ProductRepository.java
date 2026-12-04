@@ -33,6 +33,9 @@ public interface ProductRepository
   @EntityGraph(attributePaths = {"brand", "category"})
   Optional<Product> findBySlugAndDeletedAtIsNull(String slug);
 
+  @EntityGraph(attributePaths = {"brand", "category"})
+  List<Product> findAllBySlugInAndDeletedAtIsNull(Collection<String> slugs);
+
   boolean existsBySlug(String slug);
 
   interface BrandProductCount {
@@ -260,6 +263,7 @@ public interface ProductRepository
       SELECT pft.product_id AS productId, pft.face_tag AS faceTag
       FROM product_face_tags pft
       WHERE pft.product_id IN (:productIds)
+      ORDER BY pft.product_id ASC, pft.tag_order ASC
       """, nativeQuery = true)
   List<ProductFaceTagRow> findFaceTagsByProductIds(
       @Param("productIds") Collection<Long> productIds);

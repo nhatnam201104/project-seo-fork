@@ -1,6 +1,7 @@
 export const PRODUCT_ENDPOINTS = {
   collection: "/products",
   facets: "/products/facets",
+  compare: "/products/compare",
   byId: (id: string) => `/products/id/${encodeURIComponent(id)}`,
   bySlug: (slug: string) => `/products/${encodeURIComponent(slug)}`,
   related: (slug: string) => `/products/${encodeURIComponent(slug)}/related`,

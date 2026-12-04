@@ -526,6 +526,27 @@
   font-size: 0.82rem;
 }
 
+.sf-product .pdp-buybox__compare-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.sf-product .pdp-buybox__compare-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wl-ink-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  transition: color 150ms ease;
+}
+
+.sf-product .pdp-buybox__compare-link:hover {
+  color: var(--wl-ink);
+}
+
 .sf-product .pdp-wish-btn {
   width: 48px;
   height: 48px;

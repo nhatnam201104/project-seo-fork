@@ -66,6 +66,12 @@ public class ProductController {
     return ApiResponse.ok(productService.getFacets());
   }
 
+  @GetMapping("/compare")
+  public ApiResponse<ProductResponse.ComparePayload> compare(
+      @RequestParam(name = "slugs", required = false) List<String> slugs) {
+    return ApiResponse.ok(productService.compareBySlugs(slugs));
+  }
+
   @GetMapping("/id/{id}")
   public ApiResponse<ProductResponse.Detail> getById(@PathVariable UUID id) {
     return ApiResponse.ok(productService.getById(id));
