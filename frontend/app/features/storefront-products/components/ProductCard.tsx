@@ -11,6 +11,7 @@ import {
 import { useOptionalCart } from "~/features/cart/context/CartProvider";
 import { swatchColorFor } from "~/features/product/lib/product-color";
 import { formatProductSize } from "~/features/product/lib/product-format";
+import { buildCompareHref } from "~/features/storefront-compare/lib/compare-query";
 import { formatVnd } from "~/lib/format";
 import { useNotificationStore } from "~/stores/notification.store";
 
@@ -23,6 +24,7 @@ interface ProductCardProps {
   readonly showQuickAdd?: boolean;
   readonly showWishlist?: boolean;
   readonly showRating?: boolean;
+  readonly showCompare?: boolean;
   readonly hideInStockBadge?: boolean;
 }
 
@@ -52,6 +54,7 @@ export function ProductCard({
   showQuickAdd = true,
   showWishlist = true,
   showRating = true,
+  showCompare = true,
   hideInStockBadge = false,
 }: ProductCardProps) {
   const cart = useOptionalCart();
@@ -384,6 +387,18 @@ export function ProductCard({
                 Hết hàng
               </button>
             )}
+          </div>
+        ) : null}
+
+        {showCompare ? (
+          <div className="plp-card__compare-row">
+            <Link
+              className="plp-card__compare-link"
+              to={buildCompareHref([product.slug])}
+              aria-label={`So sánh ${product.name}`}
+            >
+              So sánh
+            </Link>
           </div>
         ) : null}
       </div>

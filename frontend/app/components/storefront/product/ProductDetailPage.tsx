@@ -33,6 +33,7 @@ type ProductDetailPageProps = {
   relatedProducts?: readonly ProductListItem[];
   activeReviewRating?: number | null;
   initialSaved?: boolean;
+  compareHref?: string;
   onAddToCart: (variant: ProductVariant, quantity: number) => void;
   onSelectReviewRating?: (rating: number | null) => void;
   onSelectReviewPage?: (page: number) => void;
@@ -45,6 +46,7 @@ export function ProductDetailPage({
   relatedProducts = [],
   activeReviewRating = null,
   initialSaved = false,
+  compareHref,
   onAddToCart,
   onSelectReviewRating,
   onSelectReviewPage,
@@ -154,6 +156,7 @@ export function ProductDetailPage({
             adding={adding}
             isSaved={isSaved}
             wishBusy={wishBusy}
+            compareHref={compareHref}
             actionsRef={buyboxActionsRef}
             onPick={pick}
             onQuantityChange={setQuantity}

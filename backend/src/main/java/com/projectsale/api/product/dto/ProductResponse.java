@@ -193,4 +193,46 @@ public final class ProductResponse {
       @JsonProperty("star_counts") Map<String, Long> starCounts,
       List<ReviewItem> items) {
   }
+
+  public record CompareItem(
+      UUID id,
+      String slug,
+      String name,
+      @JsonProperty("thumbnail_url") String thumbnailUrl,
+      @JsonProperty("min_price") long minPrice,
+      @JsonProperty("max_price") long maxPrice,
+      String gender,
+      @JsonProperty("has_lens") boolean hasLens,
+      @JsonProperty("warranty_months") int warrantyMonths,
+      @JsonProperty("rating_avg") BigDecimal ratingAvg,
+      @JsonProperty("review_count") int reviewCount,
+      @JsonProperty("in_stock") boolean inStock,
+      @JsonProperty("in_stock_variant_count") int inStockVariantCount,
+      @JsonProperty("total_variant_count") int totalVariantCount,
+      @JsonProperty("face_tags") List<String> faceTags,
+      BrandSummary brand,
+      CategorySummary category,
+      Options options) {
+  }
+
+  public record CompareAttributeRow(
+      String key,
+      String label,
+      List<String> values,
+      boolean differs) {
+  }
+
+  public record CompareHighlights(
+      @JsonProperty("lowest_price_slug") String lowestPriceSlug,
+      @JsonProperty("highest_rated_slug") String highestRatedSlug,
+      @JsonProperty("longest_warranty_slug") String longestWarrantySlug,
+      @JsonProperty("differing_count") int differingCount,
+      @JsonProperty("total_attribute_count") int totalAttributeCount) {
+  }
+
+  public record ComparePayload(
+      List<CompareItem> items,
+      List<CompareAttributeRow> attributes,
+      CompareHighlights highlights) {
+  }
 }
