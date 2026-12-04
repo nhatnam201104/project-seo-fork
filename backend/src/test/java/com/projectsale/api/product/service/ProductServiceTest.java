@@ -752,6 +752,146 @@ class ProductServiceTest {
     verify(productRepository, never()).deleteById(any());
   }
 
+  @Test
+  void compareBySlugsSplitsDeduplicatesPreservesOrderAndMapsVariantsAndHighlights() {
+    Brand brand1 = brand(1L, "Atelier Mira", "atelier-mira", StatusEnum.ACTIVE);
+    Brand brand2 = brand(2L, "Kuro Optics", "kuro-optics", StatusEnum.ACTIVE);
+    Category rootCat = category(1L, "/1/", "Gọng kính", "gong-kinh", StatusEnum.ACTIVE);
+    Category cat1 = category(11L, "/1/11/", "Gọng tròn", "gong-tron", StatusEnum.ACTIVE);
+    Category cat2 = category(12L, "/1/12/", "Gọng vuông", "gong-vuong", StatusEnum.ACTIVE);
+
+    Product p1 = product(10L, brand1, cat1, "Gọng kính tròn", "gong-tron", StatusEnum.ACTIVE);
+    p1.setWarrantyMonths(12);
+    p1.setRatingAvg(new BigDecimal("4.7"));
+    p1.setReviewCount(5);
+
+    Product p2 = product(20L, brand2, cat2, "Gọng kính vuông", "gong-vuong", StatusEnum.ACTIVE);
+    p2.setWarrantyMonths(24);
+    p2.setRatingAvg(new BigDecimal("4.9"));
+    p2.setReviewCount(8);
+    p2.setGender("MALE");
+    p2.setHasLens(true);
+    p2.setThumbnailUrl("   ");
+
+    Product p3 = product(30L, brand1, cat1, "Gọng kính mảnh", "gong-manh", StatusEnum.ACTIVE);
+    p3.setWarrantyMonths(6);
+    p3.setRatingAvg(new BigDecimal("4.2"));
+    p3.setReviewCount(2);
+
+    when(productRepository.findAllBySlugInAndDeletedAtIsNull(List.of("gong-vuong", "gong-tron", "gong-manh")))
+        .thenReturn(List.of(p3, p1, p2));
+    when(categoryRepository.findAllByIdIn(List.of(1L))).thenReturn(List.of(rootCat));
+    when(productVariantRepository.findAllByProductIdInAndDeletedAtIsNullOrderByProductIdAscIdAsc(
+        List.of(20L, 10L, 30L)))
+        .thenReturn(List.of(
+            variant(201L, p2, "SKU-2A", "Bạc", "52□18", "Titanium", "Tròng râm", 1890000L, 4),
+            variant(202L, p2, "SKU-2B", "Đen", "52□18", "Titanium", "Tròng râm", 2190000L, 0),
+            variant(101L, p1, "SKU-1A", "Đen", "48□20", "Acetate", "Chỉ gọng", 1290000L, 5),
+            variant(102L, p1, "SKU-1B", "Xám", "50□20", "Acetate", "Chỉ gọng", 1490000L, 3),
+            variant(301L, p3, "SKU-3A", "Vàng", "46□21", "Kim loại", null, 990000L, 0)));
+    when(productRepository.findFaceTagsByProductIds(List.of(20L, 10L, 30L)))
+        .thenReturn(List.of(
+            faceTagRow(20L, "Mặt tròn"),
+            faceTagRow(10L, "Mặt vuông"),
+            faceTagRow(10L, "Mặt trái xoan")));
+    when(productImageRepository.findAllByProductIdInOrderByProductIdAscSortOrderAscIdAsc(List.of(20L)))
+        .thenReturn(List.of(image(501L, p2, "/landing/panel-boot-800.webp", "Fallback", 0)));
+
+    ProductResponse.ComparePayload payload = productService.compareBySlugs(
+        List.of("  GONG-VUONG , gong-tron ", "gong-vuong", " , ", "gong-manh"));
+
+    assertThat(payload.items())
+        .extracting(ProductResponse.CompareItem::slug)
+        .containsExactly("gong-vuong", "gong-tron", "gong-manh");
+
+    ProductResponse.CompareItem first = payload.items().get(0);
+    assertThat(first.minPrice()).isEqualTo(1890000L);
+    assertThat(first.maxPrice()).isEqualTo(2190000L);
+    assertThat(first.inStock()).isTrue();
+    assertThat(first.inStockVariantCount()).isEqualTo(1);
+    assertThat(first.totalVariantCount()).isEqualTo(2);
+    assertThat(first.thumbnailUrl()).isEqualTo("/landing/panel-boot-800.webp");
+    assertThat(first.faceTags()).containsExactly("Mặt tròn");
+    assertThat(first.options().color()).containsExactly("Bạc", "Đen");
+
+    ProductResponse.CompareItem third = payload.items().get(2);
+    assertThat(third.inStock()).isFalse();
+    assertThat(third.inStockVariantCount()).isEqualTo(0);
+    assertThat(third.totalVariantCount()).isEqualTo(1);
+
+    assertThat(payload.attributes()).hasSize(13);
+    assertThat(payload.highlights().lowestPriceSlug()).isEqualTo("gong-manh");
+    assertThat(payload.highlights().highestRatedSlug()).isEqualTo("gong-vuong");
+    assertThat(payload.highlights().longestWarrantySlug()).isEqualTo("gong-vuong");
+    assertThat(payload.highlights().totalAttributeCount()).isEqualTo(13);
+  }
+
+  @Test
+  void compareBySlugsValidatesSlugCountAndEnforcesPublicActiveOnlyVisibility() {
+    assertThatThrownBy(() -> productService.compareBySlugs(null))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.VALIDATION_ERROR);
+
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("  ", ",")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.VALIDATION_ERROR);
+
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("only-one,ONLY-ONE")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.VALIDATION_ERROR);
+
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("a,b,c,d,e")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.VALIDATION_ERROR);
+
+    Brand activeBrand = brand(1L, "Atelier Mira", "atelier-mira", StatusEnum.ACTIVE);
+    Brand inactiveBrand = brand(2L, "Hidden Brand", "hidden-brand", StatusEnum.INACTIVE);
+    Category rootCat = category(1L, "/1/", "Gọng kính", "gong-kinh", StatusEnum.ACTIVE);
+    Category hiddenRootCat = category(2L, "/2/", "Ẩn", "an", StatusEnum.INACTIVE);
+    Category visibleCat = category(11L, "/1/11/", "Gọng tròn", "gong-tron", StatusEnum.ACTIVE);
+    Category childOfHiddenCat = category(21L, "/2/21/", "Con ẩn", "con-an", StatusEnum.ACTIVE);
+
+    Product active = product(10L, activeBrand, visibleCat, "Active", "active-a", StatusEnum.ACTIVE);
+    Product inactive = product(11L, activeBrand, visibleCat, "Draft", "draft-b", StatusEnum.INACTIVE);
+    Product hiddenBrandProduct = product(12L, inactiveBrand, visibleCat, "HiddenBrand", "hidden-brand-p", StatusEnum.ACTIVE);
+    Product hiddenCatProduct = product(13L, activeBrand, childOfHiddenCat, "HiddenCat", "hidden-cat-p", StatusEnum.ACTIVE);
+
+    when(productRepository.findAllBySlugInAndDeletedAtIsNull(List.of("active-a", "missing-b")))
+        .thenReturn(List.of(active));
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("active-a", "missing-b")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
+
+    authenticateAs("ROLE_ADMIN");
+    when(productRepository.findAllBySlugInAndDeletedAtIsNull(List.of("active-a", "draft-b")))
+        .thenReturn(List.of(active, inactive));
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("active-a", "draft-b")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
+
+    when(productRepository.findAllBySlugInAndDeletedAtIsNull(List.of("active-a", "hidden-brand-p")))
+        .thenReturn(List.of(active, hiddenBrandProduct));
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("active-a", "hidden-brand-p")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
+
+    when(productRepository.findAllBySlugInAndDeletedAtIsNull(List.of("active-a", "hidden-cat-p")))
+        .thenReturn(List.of(active, hiddenCatProduct));
+    when(categoryRepository.findAllByIdIn(List.of(1L, 2L)))
+        .thenReturn(List.of(rootCat, hiddenRootCat));
+    assertThatThrownBy(() -> productService.compareBySlugs(List.of("active-a", "hidden-cat-p")))
+        .isInstanceOf(AppException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
+  }
+
   private static void authenticateAs(String authority) {
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(

@@ -26,6 +26,7 @@ import {
   buildProductNotFoundMeta,
 } from "~/features/product/lib/product-meta";
 import { resolveRequestOrigin } from "~/features/storefront-brands/lib/storefront-brand-query";
+import { buildCompareHref } from "~/features/storefront-compare/lib/compare-query";
 import { getAuth } from "~/lib/auth.server";
 import { createPublicServerApi } from "~/lib/http.server";
 import { useNotificationStore } from "~/stores/notification.store";
@@ -214,6 +215,7 @@ export default function ProductDetailRoute({
         relatedProducts={relatedProducts}
         activeReviewRating={reviewRating}
         initialSaved={initialSaved}
+        compareHref={buildCompareHref([product.slug])}
         onAddToCart={(variant, quantity) =>
           void handleAddToCart(variant, quantity)
         }

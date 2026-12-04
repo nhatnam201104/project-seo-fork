@@ -406,6 +406,116 @@ class ProductControllerSecurityTest {
         .andExpect(jsonPath("$.error.message").isNotEmpty());
   }
 
+  @Test
+  void anonymousCanCompareProductsWithSnakeCasePayloadAndGets400Or404OnInvalidRequests()
+      throws Exception {
+    UUID firstId = UUID.randomUUID();
+    UUID secondId = UUID.randomUUID();
+    ProductResponse.ComparePayload comparePayload = new ProductResponse.ComparePayload(
+        List.of(
+            new ProductResponse.CompareItem(
+                firstId,
+                "gong-kinh-tron-acetate-titanium",
+                "Gọng kính tròn Acetate – Titanium",
+                "/landing/panel-shell-800.webp",
+                1290000L,
+                1590000L,
+                "UNISEX",
+                false,
+                12,
+                new BigDecimal("4.8"),
+                5,
+                true,
+                2,
+                3,
+                List.of("Mặt vuông"),
+                new ProductResponse.BrandSummary(BRAND_ID, "Atelier Mira", "atelier-mira"),
+                new ProductResponse.CategorySummary(CATEGORY_ID, "Gọng kính tròn", "gong-kinh-tron"),
+                new ProductResponse.Options(
+                    List.of("Đen"), List.of("48□20"), List.of("Acetate"), List.of("Chỉ gọng"))),
+            new ProductResponse.CompareItem(
+                secondId,
+                "gong-kinh-vuong-titanium",
+                "Gọng kính vuông Titanium",
+                "/landing/panel-boot-800.webp",
+                1890000L,
+                1890000L,
+                "MALE",
+                true,
+                24,
+                new BigDecimal("4.9"),
+                10,
+                true,
+                1,
+                1,
+                List.of("Mặt tròn"),
+                new ProductResponse.BrandSummary(BRAND_ID, "Kuro Optics", "kuro-optics"),
+                new ProductResponse.CategorySummary(CATEGORY_ID, "Gọng kính vuông", "gong-kinh-vuong"),
+                new ProductResponse.Options(
+                    List.of("Bạc"), List.of("52□18"), List.of("Titanium"), List.of("Tròng râm")))),
+        List.of(
+            new ProductResponse.CompareAttributeRow(
+                "price_range",
+                "Khoảng giá",
+                List.of("1.290.000 ₫ – 1.590.000 ₫", "1.890.000 ₫"),
+                true)),
+        new ProductResponse.CompareHighlights(
+            "gong-kinh-tron-acetate-titanium",
+            "gong-kinh-vuong-titanium",
+            "gong-kinh-vuong-titanium",
+            1,
+            13));
+
+    when(productService.compareBySlugs(List.of("gong-kinh-tron-acetate-titanium", "gong-kinh-vuong-titanium")))
+        .thenReturn(comparePayload);
+    when(productService.compareBySlugs(List.of("only-one")))
+        .thenThrow(AppException.validation("Cần chọn từ 2 đến 4 sản phẩm khác nhau để so sánh"));
+    when(productService.compareBySlugs(List.of("gong-kinh-tron-acetate-titanium", "missing-slug")))
+        .thenThrow(new AppException(ErrorCode.PRODUCT_NOT_FOUND));
+
+    String compareJson = mvc.perform(get("/api/v1/products/compare")
+            .param("slugs", "gong-kinh-tron-acetate-titanium,gong-kinh-vuong-titanium"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.error").doesNotExist())
+        .andExpect(jsonPath("$.data.items[0].id").value(firstId.toString()))
+        .andExpect(jsonPath("$.data.items[0].slug").value("gong-kinh-tron-acetate-titanium"))
+        .andExpect(jsonPath("$.data.items[0].thumbnail_url").value("/landing/panel-shell-800.webp"))
+        .andExpect(jsonPath("$.data.items[0].min_price").value(1290000))
+        .andExpect(jsonPath("$.data.items[0].max_price").value(1590000))
+        .andExpect(jsonPath("$.data.items[0].has_lens").value(false))
+        .andExpect(jsonPath("$.data.items[0].warranty_months").value(12))
+        .andExpect(jsonPath("$.data.items[0].rating_avg").value(4.8))
+        .andExpect(jsonPath("$.data.items[0].review_count").value(5))
+        .andExpect(jsonPath("$.data.items[0].in_stock").value(true))
+        .andExpect(jsonPath("$.data.items[0].in_stock_variant_count").value(2))
+        .andExpect(jsonPath("$.data.items[0].total_variant_count").value(3))
+        .andExpect(jsonPath("$.data.items[0].face_tags[0]").value("Mặt vuông"))
+        .andExpect(jsonPath("$.data.items[0].options.lens_option[0]").value("Chỉ gọng"))
+        .andExpect(jsonPath("$.data.attributes[0].key").value("price_range"))
+        .andExpect(jsonPath("$.data.attributes[0].differs").value(true))
+        .andExpect(jsonPath("$.data.highlights.lowest_price_slug").value("gong-kinh-tron-acetate-titanium"))
+        .andExpect(jsonPath("$.data.highlights.highest_rated_slug").value("gong-kinh-vuong-titanium"))
+        .andExpect(jsonPath("$.data.highlights.longest_warranty_slug").value("gong-kinh-vuong-titanium"))
+        .andExpect(jsonPath("$.data.highlights.differing_count").value(1))
+        .andExpect(jsonPath("$.data.highlights.total_attribute_count").value(13))
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+    assertThat(compareJson).doesNotContain("\"total_stock\"");
+    assertThat(compareJson).doesNotContain("\"stock_qty\"");
+
+    mvc.perform(get("/api/v1/products/compare")
+            .param("slugs", "only-one"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.message").isNotEmpty());
+
+    mvc.perform(get("/api/v1/products/compare")
+            .param("slugs", "gong-kinh-tron-acetate-titanium")
+            .param("slugs", "missing-slug"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.message").value(ErrorCode.PRODUCT_NOT_FOUND.defaultMessage()));
+  }
+
   private void stubAuthenticatedToken(String token, RolesEnum role) {
     UUID userId = UUID.randomUUID();
     when(jwtService.verifyAccessToken(token))

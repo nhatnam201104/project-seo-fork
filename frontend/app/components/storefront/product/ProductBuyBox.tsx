@@ -14,6 +14,7 @@ import type {
   VariantChoice,
 } from "~/features/product/lib/product-variant";
 import { QuantityStepper } from "~/features/cart/components/QuantityStepper";
+import { buildCompareHref } from "~/features/storefront-compare/lib/compare-query";
 import { ProductOptionGroups } from "./ProductOptionGroups";
 import { ProductStars } from "./ProductStars";
 
@@ -25,6 +26,7 @@ type ProductBuyBoxProps = {
   adding?: boolean;
   isSaved: boolean;
   wishBusy?: boolean;
+  compareHref?: string;
   actionsRef?: RefObject<HTMLDivElement | null>;
   onPick: (attr: VariantAttribute, value: string) => void;
   onQuantityChange: (quantity: number) => void;
@@ -40,12 +42,14 @@ export function ProductBuyBox({
   adding = false,
   isSaved,
   wishBusy = false,
+  compareHref,
   actionsRef,
   onPick,
   onQuantityChange,
   onAddToCart,
   onToggleWishlist,
 }: ProductBuyBoxProps) {
+  const resolvedCompareHref = compareHref ?? buildCompareHref([product.slug]);
   const ratingLabel = formatProductRating(product.rating_avg);
   const hasReviews = product.review_count > 0;
 
@@ -181,6 +185,15 @@ export function ProductBuyBox({
           {hint}
         </p>
       ) : null}
+
+      <div className="pdp-buybox__compare-wrap">
+        <Link
+          className="pdp-buybox__compare-link"
+          to={resolvedCompareHref}
+        >
+          So sánh sản phẩm
+        </Link>
+      </div>
 
       <ul className="pdp-trust" aria-label="Cam kết tin cậy">
         <li>
